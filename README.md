@@ -4,7 +4,7 @@
 
 # Jasminepan
 
-> Jasminepan 是 Cloud Auto Save X（CASX）最后完全开源版的改名复刻，供个人二改使用。基线：android-zyb/zyb-cloud-auto-save-x @ 8e3ce1c（2026-08-02），上游 OzoO0/cloud-auto-save-x。许可证 AGPL-3.0。
+> 基线：android-zyb/zyb-cloud-auto-save-x @ 8e3ce1c（2026-08-02），上游 OzoO0/cloud-auto-save-x。许可证 AGPL-3.0。
 
 网盘签到、自动转存、命名整理、发推送提醒、刷新媒体库、生成CAS、生成STRM一条龙，内置自动修复异常任务能力。
 
@@ -28,7 +28,7 @@
 
 ## 项目简介
 
-Jasminepan（源自网盘自动转存 Cloud Auto Save X，简称 CASX）是一个基于 FastAPI + Vue3 的 Web 应用，提供网盘自动转存功能，可以帮助你：
+Jasminepan 是一个基于 FastAPI + Vue3 的 Web 应用，提供网盘自动转存功能，可以帮助你：
 
 - 🔄 **自动转存**：定时或自动（根据节目状态和任务进度）运行，自动转存各种网盘分享链接中的文件
 - 🔄 **数据同步**：支持 OpenList、网盘直连、NAS 本地目录等多种同步方式，适合多网盘与本地资料库统一管理
@@ -310,13 +310,6 @@ alembic upgrade head
 
 1. ⭐ 给项目点个 Star，让更多的人看到
 2. 📢 分享给更多有需要的朋友
-3. ☕ 请作者喝杯冰阔乐~
-
-<div align="center">
-<img src="img/wechat.jpg" alt="微信" height="300">
-    <img src="img/ali.jpg" alt="支付宝" height="300" style="margin-right: 20px">
-</div>
-
 
 ## Sponsor
 
