@@ -62,7 +62,7 @@ async function loadAuthInfo() {
 const buildTag = ref<string | null>(null)
 const buildSha = ref<string | null>(null)
 const latestTag = ref<string | null>(null)
-const UPDATE_URL = 'https://github.com/ozoo0/cloud-auto-save-x/releases'
+const UPDATE_URL = 'https://github.com/mlh904/Jasminepan/releases'
 
 const showUpdateBadge = computed(() => {
   const current = (buildTag.value || '').trim() || 'dev'
@@ -79,7 +79,7 @@ const versionText = computed(() => {
 
 async function checkNewVersion() {
   try {
-    const res = await fetch('https://api.github.com/repos/ozoo0/cloud-auto-save-x/tags', {
+    const res = await fetch('https://api.github.com/repos/mlh904/Jasminepan/tags', {
       method: 'GET',
       headers: { Accept: 'application/vnd.github+json' },
     })

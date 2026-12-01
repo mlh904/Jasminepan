@@ -2,20 +2,18 @@
 
 ![cloud-logo](img/icon.png)
 
-# 网盘自动转存
+# Jasminepan
+
+> Jasminepan 是 Cloud Auto Save X（CASX）最后完全开源版的改名复刻，供个人二改使用。基线：android-zyb/zyb-cloud-auto-save-x @ 8e3ce1c（2026-08-02），上游 OzoO0/cloud-auto-save-x。许可证 AGPL-3.0。
 
 网盘签到、自动转存、命名整理、发推送提醒、刷新媒体库、生成CAS、生成STRM一条龙，内置自动修复异常任务能力。
 
-[![zread](https://img.shields.io/badge/Ask_AI-_.svg?style=flat&color=00b0aa&labelColor=000000&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB3aWR0aD0iMTYiIGhlaWdodD0iMTYiIHZpZXdCb3g9IjAgMCAxNiAxNiIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KPHBhdGggZD0iTTQuOTYxNTYgMS42MDAxSDIuMjQxNTZDMS44ODgxIDEuNjAwMSAxLjYwMTU2IDEuODg2NjQgMS42MDE1NiAyLjI0MDFWNC45NjAxQzEuNjAxNTYgNS4zMTM1NiAxLjg4ODEgNS42MDAxIDIuMjQxNTYgNS42MDAxSDQuOTYxNTZDNS4zMTUwMiA1LjYwMDEgNS42MDE1NiA1LjMxMzU2IDUuNjAxNTYgNC45NjAxVjIuMjQwMUM1LjYwMTU2IDEuODg2NjQgNS4zMTUwMiAxLjYwMDEgNC45NjE1NiAxLjYwMDFaIiBmaWxsPSIjZmZmIi8%2BCjxwYXRoIGQ9Ik00Ljk2MTU2IDEwLjM5OTlIMi4yNDE1NkMxLjg4ODEgMTAuMzk5OSAxLjYwMTU2IDEwLjY4NjQgMS42MDE1NiAxMS4wMzk5VjEzLjc1OTlDMS42MDE1NiAxNC4xMTM0IDEuODg4MSAxNC4zOTk5IDIuMjQxNTYgMTQuMzk5OUg0Ljk2MTU2QzUuMzE1MDIgMTQuMzk5OSA1LjYwMTU2IDE0LjExMzQgNS42MDE1NiAxMy43NTk5VjExLjAzOTlDNS42MDE1NiAxMC42ODY0IDUuMzE1MDIgMTAuMzk5OSA0Ljk2MTU2IDEwLjM5OTlaIiBmaWxsPSIjZmZmIi8%2BCjxwYXRoIGQ9Ik0xMy43NTg0IDEuNjAwMUgxMS4wMzg0QzEwLjY4NSAxLjYwMDEgMTAuMzk4NCAxLjg4NjY0IDEwLjM5ODQgMi4yNDAxVjQuOTYwMUMxMC4zOTg0IDUuMzEzNTYgMTAuNjg1IDUuNjAwMSAxMS4wMzg0IDUuNjAwMUgxMy43NTg0QzE0LjExMTkgNS42MDAxIDE0LjM5ODQgNS4zMTM1NiAxNC4zOTg0IDQuOTYwMVYyLjI0MDFDMTQuMzk4NCAxLjg4NjY0IDE0LjExMTkgMS42MDAxIDEzLjc1ODQgMS42MDAxWiIgZmlsbD0iI2ZmZiIvPgo8cGF0aCBkPSJNNCAxMkwxMiA0TDQgMTJaIiBmaWxsPSIjZmZmIi8%2BCjxwYXRoIGQ9Ik00IDEyTDEyIDQiIHN0cm9rZT0iI2ZmZiIgc3Ryb2tlLXdpZHRoPSIxLjUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPgo8L3N2Zz4K&logoColor=ffffff)](https://zread.ai/OzoO0/cloud-auto-save-x)
 
-[![wiki][wiki-image]][wiki-url] [![github releases][gitHub-releases-image]][github-url] [![docker pulls][docker-pulls-image]][docker-url] [![docker image size][docker-image-size-image]][docker-url]
+[![wiki][wiki-image]][wiki-url] [![github releases][gitHub-releases-image]][github-url]
 
 [wiki-image]: https://img.shields.io/badge/wiki-Documents-green?logo=github
-[gitHub-releases-image]: https://img.shields.io/github/v/release/OzoO0/cloud-auto-save-x?logo=github
-[docker-pulls-image]: https://img.shields.io/docker/pulls/ozoo0/cloud-auto-save-x?logo=docker&&logoColor=white
-[docker-image-size-image]: https://img.shields.io/docker/image-size/ozoo0/cloud-auto-save-x?logo=docker&&logoColor=white
-[github-url]: https://github.com/OzoO0/cloud-auto-save-x
-[docker-url]: https://hub.docker.com/r/ozoo0/cloud-auto-save-x
+[gitHub-releases-image]: https://img.shields.io/github/v/release/mlh904/Jasminepan?logo=github
+[github-url]: https://github.com/mlh904/Jasminepan
 [wiki-url]: https://github.com/Cp0204/quark-auto-save/wiki
 
 ![run_log](img/run_log.png)
@@ -30,7 +28,7 @@
 
 ## 项目简介
 
-网盘自动转存（Cloud Auto Save X 简称 CASX）是一个基于 FastAPI + Vue3 的 Web 应用，提供网盘自动转存功能，可以帮助你：
+Jasminepan（源自网盘自动转存 Cloud Auto Save X，简称 CASX）是一个基于 FastAPI + Vue3 的 Web 应用，提供网盘自动转存功能，可以帮助你：
 
 - 🔄 **自动转存**：定时或自动（根据节目状态和任务进度）运行，自动转存各种网盘分享链接中的文件
 - 🔄 **数据同步**：支持 OpenList、网盘直连、NAS 本地目录等多种同步方式，适合多网盘与本地资料库统一管理
@@ -115,37 +113,37 @@ Docker 部署提供 WebUI 进行管理配置，部署命令：
 
 ```shell
 docker run -d \
-  --name cloud-auto-save-x \
+  --name jasminepan \
   -p 5115:5115 \ # 映射端口，:前的可以改，即部署后访问的端口，:后的不可改
   -p 5225:5225 \ # 反代端口，:前的可以改，即部署后访问的端口，:后的不可改
-  -v ./cloud-auto-save-x/data:/app/backend/data \ # 必须，配置持久化
-  -v ./cloud-auto-save-x/media:/media \ # 可选，模块alist_strm_gen生成strm使用
-  -v ./cloud-auto-save-x/strm:/strm \ # 可选，项目本身生成strm使用
-  -v ./cloud-auto-save-x/nasfile:/app/backend/data/sync/nasfile \ # 可选，用于同步任务Local使用，可与网盘数据同步
+  -v ./jasminepan/data:/app/backend/data \ # 必须，配置持久化
+  -v ./jasminepan/media:/media \ # 可选，模块alist_strm_gen生成strm使用
+  -v ./jasminepan/strm:/strm \ # 可选，项目本身生成strm使用
+  -v ./jasminepan/nasfile:/app/backend/data/sync/nasfile \ # 可选，用于同步任务Local使用，可与网盘数据同步
   --network bridge \
   --restart unless-stopped \
-  ozoo0/cloud-auto-save-x:latest
-  # registry.cn-hangzhou.aliyuncs.com/ozoo0/cloud-auto-save-x:latest # 国内镜像地址
+  jasminepan:latest  # 需先在仓库根目录执行 docker build -t jasminepan .（本仓库不发布官方镜像）
 ```
 
 docker-compose.yml
 
 ```yaml
-name: cloud-auto-save-x
+name: jasminepan
 services:
-  cloud-auto-save-x:
-    image: ozoo0/cloud-auto-save-x:latest
-    container_name: cloud-auto-save-x
+  jasminepan:
+    build: .
+    image: jasminepan:latest
+    container_name: jasminepan
     network_mode: bridge
     ports:
       - 5115:5115
       - 5225:5225
     restart: unless-stopped
     volumes:
-      - ./cloud-auto-save-x/data:/app/backend/data
-      - ./cloud-auto-save-x/media:/media
-      - ./cloud-auto-save-x/strm:/strm
-      - ./cloud-auto-save-x/nasfile:/app/backend/data/sync/nasfile
+      - ./jasminepan/data:/app/backend/data
+      - ./jasminepan/media:/media
+      - ./jasminepan/strm:/strm
+      - ./jasminepan/nasfile:/app/backend/data/sync/nasfile
 ```
 
 管理地址：<http://yourhost:5115>
@@ -161,7 +159,7 @@ services:
 | `APP_DATA_DIR`   | `./data`   | 项目运行数据目录，缓存等文件会落在这里 |
 | `DB_HOST`        | `127.0.0.1`| MySQL 主机地址，仅 `DB_DRIVER=mysql` 时生效 |
 | `DB_PORT`        | `3306`     | MySQL 端口，仅 `DB_DRIVER=mysql` 时生效 |
-| `DB_NAME`        | `casx`      | MySQL 数据库名，仅 `DB_DRIVER=mysql` 时生效 |
+| `DB_NAME`        | `jasminepan`      | MySQL 数据库名，仅 `DB_DRIVER=mysql` 时生效 |
 | `DB_USER`        | `root`     | MySQL 用户名，仅 `DB_DRIVER=mysql` 时生效 |
 | `DB_PASSWORD`    | 空         | MySQL 密码，仅 `DB_DRIVER=mysql` 时生效 |
 | `DB_CHARSET`     | `utf8mb4`  | MySQL 字符集，仅 `DB_DRIVER=mysql` 时生效 |
@@ -185,7 +183,7 @@ services:
 
 ```env
 DB_DRIVER=mysql
-DATABASE_URL=mysql+pymysql://root:your_password@127.0.0.1:3306/casx?charset=utf8mb4
+DATABASE_URL=mysql+pymysql://root:your_password@127.0.0.1:3306/jasminepan?charset=utf8mb4
 APP_DATA_DIR=./data
 ```
 
@@ -195,7 +193,7 @@ APP_DATA_DIR=./data
 DB_DRIVER=mysql
 DB_HOST=127.0.0.1
 DB_PORT=3306
-DB_NAME=casx
+DB_NAME=jasminepan
 DB_USER=root
 DB_PASSWORD=your_password
 DB_CHARSET=utf8mb4
@@ -206,17 +204,18 @@ APP_DATA_DIR=./data
 
 - `DATABASE_URL` 优先级最高，配置后会覆盖 `DB_HOST/DB_PORT/DB_NAME/DB_USER/DB_PASSWORD`
 - `APP_DATA_DIR` 是项目运行数据目录，不是 MySQL 数据文件目录
-- 首次切换到 MySQL 前请先手动创建数据库，例如 `CREATE DATABASE casx CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;`
+- 首次切换到 MySQL 前请先手动创建数据库，例如 `CREATE DATABASE jasminepan CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;`
 - 配置完成后请执行数据库迁移，再启动服务
 
 如果使用 `docker-compose`，可以这样写：
 
 ```yaml
-name: cloud-auto-save-x
+name: jasminepan
 services:
-  cloud-auto-save-x:
-    image: ozoo0/cloud-auto-save-x:latest
-    container_name: cloud-auto-save-x
+  jasminepan:
+    build: .
+    image: jasminepan:latest
+    container_name: jasminepan
     network_mode: bridge
     ports:
       - 5115:5115
@@ -226,16 +225,16 @@ services:
       DB_DRIVER: mysql
       DB_HOST: 127.0.0.1
       DB_PORT: 3306
-      DB_NAME: casx
+      DB_NAME: jasminepan
       DB_USER: root
       DB_PASSWORD: your_password
       DB_CHARSET: utf8mb4
       APP_DATA_DIR: /app/backend/data
     volumes:
-      - ./cloud-auto-save-x/data:/app/backend/data
-      - ./cloud-auto-save-x/media:/media
-      - ./cloud-auto-save-x/strm:/strm
-      - ./cloud-auto-save-x/nasfile:/app/backend/data/sync/nasfile
+      - ./jasminepan/data:/app/backend/data
+      - ./jasminepan/media:/media
+      - ./jasminepan/strm:/strm
+      - ./jasminepan/nasfile:/app/backend/data/sync/nasfile
 ```
 
 如果是源码运行，请在 `backend/.env` 中写入上述配置，然后执行：
@@ -328,7 +327,7 @@ CDN acceleration and security protection for this project are sponsored by Tence
 ## Star History
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=OzoO0/cloud-auto-save-x&type=Date&theme=dark" />
-  <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=OzoO0/cloud-auto-save-x&type=Date" />
-  <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=OzoO0/cloud-auto-save-x&type=Date" />
+  <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=mlh904/Jasminepan&type=Date&theme=dark" />
+  <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=mlh904/Jasminepan&type=Date" />
+  <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=mlh904/Jasminepan&type=Date" />
 </picture>

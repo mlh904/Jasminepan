@@ -199,11 +199,11 @@ onMounted(async () => {
       <div class="mb-6 text-center">
         <img
           src="/icon-512x512.png"
-          alt="Cloud Auto Save X"
+          alt="Jasminepan"
           class="mx-auto mb-3 h-14 w-14 rounded-2xl"
         />
         <h1 class="text-xl font-bold tracking-tight" style="color: hsl(var(--foreground))">
-          Cloud Auto Save X
+          Jasminepan
         </h1>
         <p class="mt-1 text-sm" style="color: hsl(var(--muted-foreground))">🚀 初始化向导</p>
       </div>
@@ -487,7 +487,7 @@ onMounted(async () => {
                 {{ step2Added ? '管理员账号和网盘已配置完成。' : '管理员账号已创建，您可以稍后在设置中添加网盘账号。' }}
               </p>
               <p class="mt-1 text-sm" style="color: hsl(var(--muted-foreground))">
-                欢迎使用 Cloud Auto Save X！
+                欢迎使用 Jasminepan！
               </p>
             </div>
 

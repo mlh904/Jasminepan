@@ -60,7 +60,7 @@ def _load_or_init_secrets() -> dict[str, str]:
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
-    app_name: str = "casx-api"
+    app_name: str = "jasminepan-api"
     environment: str = "dev"
 
     scheduler_enabled: bool = True
@@ -89,7 +89,7 @@ class Settings(BaseSettings):
 
     db_host: str = "127.0.0.1"
     db_port: int = 3306
-    db_name: str = "casx"
+    db_name: str = "jasminepan"
     db_user: str = "root"
     db_password: str = ""
     db_charset: str = "utf8mb4"
@@ -142,7 +142,7 @@ class Settings(BaseSettings):
             password = quote_plus(str(self.db_password or ""))
             auth = user if not password else f"{user}:{password}"
             host = str(self.db_host or "127.0.0.1").strip() or "127.0.0.1"
-            name = str(self.db_name or "casx").strip() or "casx"
+            name = str(self.db_name or "jasminepan").strip() or "jasminepan"
             charset = str(self.db_charset or "utf8mb4").strip() or "utf8mb4"
             return f"mysql+pymysql://{auth}@{host}:{int(self.db_port or 3306)}/{name}?charset={charset}"
 

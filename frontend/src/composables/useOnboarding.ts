@@ -2,7 +2,7 @@ import { reactive, computed } from 'vue'
 
 // Bump the version suffix whenever the tour content changes materially and you
 // want every user to see the refreshed walkthrough again.
-const STORAGE_PREFIX = 'casx:onboarding:v1:'
+const STORAGE_PREFIX = 'jasminepan:onboarding:v1:'
 
 const state = reactive({
   open: false,

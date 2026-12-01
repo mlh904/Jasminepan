@@ -50,11 +50,11 @@ async function handleLogin() {
       <div class="mb-8 text-center">
         <img
           src="/icon-512x512.png"
-          alt="Cloud Auto Save X"
+          alt="Jasminepan"
           class="mx-auto mb-4 h-16 w-16 rounded-2xl"
         />
         <h1 class="text-2xl font-bold tracking-tight" style="color: hsl(var(--foreground))">
-          Cloud Auto Save X
+          Jasminepan
         </h1>
         <p class="mt-1 text-sm" style="color: hsl(var(--muted-foreground))">
           网盘自动转存管理系统
@@ -153,7 +153,7 @@ async function handleLogin() {
 
         <CardFooter class="justify-center pt-0">
           <p class="text-xs" style="color: hsl(var(--muted-foreground))">
-            Cloud Auto Save X &copy; {{ new Date().getFullYear() }}
+            Jasminepan &copy; {{ new Date().getFullYear() }}
           </p>
         </CardFooter>
       </Card>

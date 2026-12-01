@@ -36,7 +36,7 @@ const steps: TourStep[] = [
     key: 'welcome',
     icon: Rocket,
     emoji: '🚀',
-    title: '欢迎使用 Cloud Auto Save X',
+    title: '欢迎使用 Jasminepan',
     desc: '这是一套「网盘自动追剧 + 转存 + 同步 + 302 直链」一体化系统。接下来会依次高亮左侧菜单，带你认识每个页面的作用与开始前的关键配置。',
     bullets: [
       '自动监控分享链接更新并转存新剧集',
