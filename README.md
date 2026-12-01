@@ -4,7 +4,7 @@
 
 # Jasminepan
 
-> 基线：android-zyb/zyb-cloud-auto-save-x @ 8e3ce1c（2026-08-02），上游 OzoO0/cloud-auto-save-x。许可证 AGPL-3.0。
+> 基于上游 OzoO0/cloud-auto-save-x 的二改项目，许可证 AGPL-3.0。
 
 网盘签到、自动转存、命名整理、发推送提醒、刷新媒体库、生成CAS、生成STRM一条龙，内置自动修复异常任务能力。
 
