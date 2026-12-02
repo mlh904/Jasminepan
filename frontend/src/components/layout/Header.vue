@@ -10,7 +10,7 @@ defineProps<{
 const route = useRoute()
 
 const pageTitle = computed(() => {
-  return (route.meta?.title as string) || 'CAS-X'
+  return (route.meta?.title as string) || 'Jasminepan'
 })
 </script>
 
@@ -28,7 +28,7 @@ const pageTitle = computed(() => {
 
     <!-- Mobile: app name -->
     <span class="text-sm font-semibold text-[hsl(var(--foreground))] md:hidden">
-      CAS-X
+      Jasminepan
     </span>
 
     <!-- Desktop: page title -->

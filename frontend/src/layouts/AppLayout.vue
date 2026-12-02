@@ -39,7 +39,7 @@ function closeMobileDrawer() {
       <div class="flex h-full flex-col">
         <!-- Close button -->
         <div class="flex h-14 items-center justify-between px-4">
-          <span class="text-sm font-semibold text-[hsl(var(--foreground))]">CAS-X</span>
+          <span class="text-sm font-semibold text-[hsl(var(--foreground))]">Jasminepan</span>
           <button
             class="rounded p-1 text-[hsl(var(--muted-foreground))] transition hover:text-[hsl(var(--foreground))]"
             @click="closeMobileDrawer"

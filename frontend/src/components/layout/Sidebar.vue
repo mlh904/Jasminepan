@@ -160,12 +160,12 @@ async function handleLogout() {
     <!-- Logo / App name -->
     <div v-if="!hideHeader" class="flex h-14 items-center justify-between px-4">
       <div class="flex items-center gap-2 overflow-hidden">
-        <img src="/icon-192x192.png" alt="CAS-X" class="h-8 w-8 flex-shrink-0 rounded-lg" />
+        <img src="/icon-192x192.png" alt="Jasminepan" class="h-8 w-8 flex-shrink-0 rounded-lg" />
         <span
           v-if="!collapsed"
           class="whitespace-nowrap text-sm font-semibold text-[hsl(var(--foreground))]"
         >
-          CAS-X
+          Jasminepan
         </span>
       </div>
       <button

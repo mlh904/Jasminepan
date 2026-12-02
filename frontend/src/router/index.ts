@@ -12,7 +12,7 @@ const router = createRouter({
 router.beforeEach(async (to, _from) => {
   // Set document title
   const title = to.meta?.title as string | undefined
-  document.title = title ? `${title} - CAS-X` : 'CAS-X'
+  document.title = title ? `${title} - Jasminepan` : 'Jasminepan'
 
   // Lazy-import stores to avoid circular deps at module level
   let setupStore: { initialized: boolean; refreshStatus: (force?: boolean) => Promise<void> } | undefined
