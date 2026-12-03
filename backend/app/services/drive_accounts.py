@@ -171,7 +171,16 @@ def create_drive_account(db: Session, **payload) -> DriveAccount:
         payload['drive_type'],
         payload.get('config'),
         payload.get('cookie'),
+        allow_empty=False,
     )
+    if str(payload['drive_type']).strip().lower() == 'cloud139':
+        has_credentials = bool(
+            str(config.get('authorization') or '').strip()
+            or str(config.get('cookie') or '').strip()
+            or (str(config.get('username') or '').strip() and str(config.get('password') or '').strip())
+        )
+        if not has_credentials:
+            raise bad_request('DRIVE_ACCOUNT_AUTH_REQUIRED', '请填写 Authorization')
     account = DriveAccount(
         name=payload['name'],
         drive_type=payload['drive_type'],
@@ -205,8 +214,25 @@ def update_drive_account(db: Session, account_id: int, **payload) -> DriveAccoun
         )
         account.config_json = json.dumps(config, ensure_ascii=False)
         account.cookie = cookie
+        if str(account.drive_type or '').strip().lower() == 'cloud139':
+            has_credentials = bool(
+                str(config.get('authorization') or '').strip()
+                or str(config.get('cookie') or '').strip()
+                or (str(config.get('username') or '').strip() and str(config.get('password') or '').strip())
+            )
+            if not has_credentials:
+                account.enabled = False
+                account.is_default = False
+                account.runtime_status = 'pending_auth'
+                account.last_error = '等待完成扫码认证或填写 Authorization'
+            elif account.runtime_status == 'pending_auth':
+                # Keep the account unavailable until a probe confirms the supplied credentials.
+                account.enabled = False
+                account.is_default = False
+                account.runtime_status = None
+                account.last_error = None
     db.flush()
-    if payload.get('is_default'):
+    if payload.get('is_default') and account.runtime_status != 'pending_auth':
         set_default_drive_account(db, account.id)
     return account
 
@@ -219,6 +245,8 @@ def set_drive_account_enabled(db: Session, account_id: int, enabled: bool) -> Dr
 
 def set_default_drive_account(db: Session, account_id: int) -> DriveAccount:
     account = get_drive_account(db, account_id)
+    if account.runtime_status == 'pending_auth':
+        raise bad_request('DRIVE_ACCOUNT_AUTH_REQUIRED', '请先完成扫码认证或填写 Authorization')
     items = (
         db.execute(select(DriveAccount).where(DriveAccount.drive_type == account.drive_type))
         .scalars()
@@ -236,6 +264,9 @@ def delete_drive_account(db: Session, account_id: int) -> None:
 
 def probe_drive_account(db: Session, account_id: int) -> DriveAccount:
     _rollback_clean_session_transaction(db)
+    account = get_drive_account(db, account_id)
+    if account.runtime_status == 'pending_auth':
+        raise bad_request('DRIVE_ACCOUNT_AUTH_REQUIRED', '请先完成扫码认证或填写 Authorization')
     with SessionLocal() as rdb:
         snapshot = _load_drive_account_snapshot(rdb, account_id)
     outcome = _probe_drive_account_snapshot(snapshot)
@@ -250,6 +281,8 @@ def probe_drive_account(db: Session, account_id: int) -> DriveAccount:
 def sign_in_drive_account(db: Session, account_id: int) -> dict[str, Any]:
     with SessionLocal() as rdb:
         snapshot = _load_drive_account_snapshot(rdb, account_id)
+    if snapshot.runtime_status == 'pending_auth':
+        raise bad_request('DRIVE_ACCOUNT_AUTH_REQUIRED', '请先完成扫码认证或填写 Authorization')
     runtime_config = AdapterRegistry.parse_config_json(snapshot.drive_type, snapshot.config_json, snapshot.cookie)
     runtime_cookie = AdapterRegistry.serialize_config(snapshot.drive_type, runtime_config)
     adapter = AdapterFactory.create_adapter(
@@ -370,7 +403,12 @@ def serialize_drive_account(account: DriveAccount) -> dict[str, Any]:
 
 def refresh_drive_account_profiles(db: Session) -> list[DriveAccount]:
     with SessionLocal() as rdb:
-        account_ids = [int(x) for x in rdb.execute(select(DriveAccount.id).order_by(DriveAccount.is_default.desc(), DriveAccount.id.asc())).scalars().all()]
+        rows = rdb.execute(
+            select(DriveAccount.id, DriveAccount.runtime_status).order_by(
+                DriveAccount.is_default.desc(), DriveAccount.id.asc()
+            )
+        ).all()
+        account_ids = [int(account_id) for account_id, status in rows if status != 'pending_auth']
     for account_id in account_ids:
         probe_drive_account(db, account_id)
     db.expire_all()
@@ -588,6 +626,7 @@ def _normalize_account_payload(
     *,
     current_config_json: str | None = None,
     current_cookie: str | None = None,
+    allow_empty: bool = False,
 ) -> tuple[dict, str]:
     if config is not None:
         normalized_config = AdapterRegistry.normalize_config(drive_type, config)
@@ -598,6 +637,6 @@ def _normalize_account_payload(
     else:
         raise bad_request('DRIVE_ACCOUNT_CONFIG_REQUIRED', '请填写驱动账号登录参数')
     runtime_cookie = AdapterRegistry.serialize_config(drive_type, normalized_config)
-    if not runtime_cookie.strip():
+    if not runtime_cookie.strip() and not allow_empty:
         raise bad_request('DRIVE_ACCOUNT_CONFIG_REQUIRED', '请填写驱动账号登录参数')
     return normalized_config, runtime_cookie

@@ -233,7 +233,6 @@ function sanitizeQuery(value: string) {
     .trim()
 }
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 // ===== Search =====
 async function doSearch(deep: 0 | 1) {
@@ -255,7 +254,7 @@ async function doSearch(deep: 0 | 1) {
     if (runId !== search.runId) return
     search.message = String(res?.message || '').trim()
     search.items = (res?.data || []).filter((x) => x && x.shareurl).map((x) => ({ ...x, verify: null }))
-    if (search.items.length) {
+    if (search.items.length && props.driveTypes?.length) {
       verifyItems(runId, search.items)
     }
   } catch {
@@ -287,7 +286,7 @@ async function verifyItems(runId: number, items: TaskSuggestionItem[]) {
   const driveGroups = [...byDrive.entries()].map(([drive_type, shareurls]) => ({ drive_type, shareurls }))
   driveGroups.sort((a, b) => a.drive_type.localeCompare(b.drive_type))
 
-  for (const { shareurls } of driveGroups) {
+  await Promise.all(driveGroups.map(async ({ shareurls }) => {
     if (runId !== search.runId || !props.visible) return
     try {
       const res = await verifyTaskSuggestions(shareurls)
@@ -307,10 +306,10 @@ async function verifyItems(runId: number, items: TaskSuggestionItem[]) {
         if (shareurls.includes(it.shareurl)) it.verify = false
       }
     }
-    await sleep(120 + Math.floor(Math.random() * 180))
-  }
+    }))
 
-  for (const url of unknown) {
+  for (let i = 0; i < unknown.length; i += 3) {
+    await Promise.all(unknown.slice(i, i + 3).map(async (url) => {
     if (runId !== search.runId || !props.visible) return
     try {
       await previewShare({ shareurl: url, max_items: 1 })
@@ -324,6 +323,7 @@ async function verifyItems(runId: number, items: TaskSuggestionItem[]) {
         if (it.shareurl === url) it.verify = false
       }
     }
+    }))
   }
 
   if (runId === search.runId) {

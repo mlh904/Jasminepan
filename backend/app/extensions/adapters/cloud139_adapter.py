@@ -9,6 +9,7 @@ import logging
 import os
 import random
 import re
+import secrets
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -25,6 +26,8 @@ from app.extensions.adapters.base_adapter import BaseCloudDriveAdapter
 
 
 logger = logging.getLogger(__name__)
+
+
 
 
 class Cloud139Adapter(BaseCloudDriveAdapter):
@@ -147,6 +150,7 @@ class Cloud139Adapter(BaseCloudDriveAdapter):
     MARKET_SOURCE_ID = "1097"
     SIGNIN_ACTIVITY_ID = "sign_in_3"
     MAIL_SIGNIN_ACTIVITY_ID = "newsign_139mail"
+    _TV_QRCODE_CLIENT_CODE = "10701"  # clientCode 是字符串（实录结构为 str(len=5)）
     SIGN_IN_TOTAL_BUDGET_SECONDS = 40.0
     SIGN_IN_STAGE_MIN_SECONDS = 1.5
     REFRESH_TOKEN_AES_KEY = "c7lXOigXahPnTViq"
@@ -568,6 +572,25 @@ class Cloud139Adapter(BaseCloudDriveAdapter):
             raise RuntimeError("密码登录失败，未获取到 artifact")
         return artifact
 
+    def _decrypt_third_party_login_response(self, decrypted: bytes) -> dict[str, Any]:
+        try:
+            first_layer = json.loads(decrypted.decode("utf-8", errors="ignore"))
+        except Exception as exc:
+            raise RuntimeError("解析 thirdlogin 第一层响应失败") from exc
+        hex_inner = str((first_layer or {}).get("data") or "")
+        if not hex_inner:
+            raise RuntimeError("thirdlogin 响应缺少 data 字段")
+        try:
+            inner_ciphertext = binascii.unhexlify(hex_inner)
+            inner_key = binascii.unhexlify(self.THIRD_LOGIN_INNER_AES_KEY_HEX)
+            final_bytes = self._aes_ecb_decrypt(inner_ciphertext, inner_key)
+            final_payload = json.loads(final_bytes.decode("utf-8", errors="ignore"))
+        except Exception as exc:
+            raise RuntimeError("解析 thirdlogin 第二层响应失败") from exc
+        if not isinstance(final_payload, dict):
+            raise RuntimeError("thirdlogin 第二层响应格式错误")
+        return final_payload
+
     def _step3_third_party_login(self, artifact: str) -> str:
         headers = {
             "hcy-cool-flag": "1",
@@ -594,25 +617,12 @@ class Cloud139Adapter(BaseCloudDriveAdapter):
             "version": "20250901",
         }
         decrypted = self._encrypted_request(
-            "https://user-njs.yun.139.com/user/thirdlogin",
+            self.TV_QRCODE_THIRD_LOGIN_URL,
             request_body,
             headers,
             self.PASSWORD_LOGIN_AES_KEY_HEX,
         )
-        try:
-            first_layer = json.loads(decrypted.decode("utf-8", errors="ignore"))
-        except Exception as exc:
-            raise RuntimeError("解析 thirdlogin 第一层响应失败") from exc
-        hex_inner = str((first_layer or {}).get("data") or "")
-        if not hex_inner:
-            raise RuntimeError("thirdlogin 响应缺少 data 字段")
-        try:
-            inner_ciphertext = binascii.unhexlify(hex_inner)
-            inner_key = binascii.unhexlify(self.THIRD_LOGIN_INNER_AES_KEY_HEX)
-            final_bytes = self._aes_ecb_decrypt(inner_ciphertext, inner_key)
-            final_payload = json.loads(final_bytes.decode("utf-8", errors="ignore"))
-        except Exception as exc:
-            raise RuntimeError("解析 thirdlogin 第二层响应失败") from exc
+        final_payload = self._decrypt_third_party_login_response(decrypted)
 
         auth_token = str((final_payload or {}).get("authToken") or "")
         account = str((final_payload or {}).get("account") or self._username or "")
@@ -627,6 +637,20 @@ class Cloud139Adapter(BaseCloudDriveAdapter):
         self._authorization = self._normalize_basic_auth(auth_raw)
         self._apply_auth_headers()
         return self._authorization
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
     def _login_with_password(self) -> str:
         sid = self._step1_password_login()

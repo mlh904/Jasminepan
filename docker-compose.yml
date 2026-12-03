@@ -1,0 +1,14 @@
+name: jasminepan
+services:
+  jasminepan:
+    build: .
+    image: jasminepan:latest
+    container_name: jasminepan
+    ports:
+      - "5115:5115"
+    env_file:
+      - .env
+    restart: unless-stopped
+    volumes:
+      - ./jasminepan/data:/app/backend/data
+      - ./jasminepan/media:/media

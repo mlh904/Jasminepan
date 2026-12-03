@@ -1309,12 +1309,17 @@ def post_share_preview(payload: SharePreviewIn, db: Session = Depends(get_db)):
         raise bad_request('TASK_SHAREURL_INVALID', '无法识别的网盘分享链接')
     account_name = payload.account_name or _pick_default_account_name(db, drive_type)
     if payload.account_name and _get_active_account(db, payload.account_name) is None:
-        raise not_found('DRIVE_ACCOUNT_NOT_FOUND', '指定账号不存在或不可用')
+        account_name = None
     manager = DatabaseAccountManager(db, no_login=True)
     task_payload = {"shareurl": payload.shareurl, "account_name": account_name}
     adapter = manager.get_adapter_for_task(task_payload, allow_inactive=True)
     if adapter is None:
-        raise not_found('DRIVE_ACCOUNT_NOT_FOUND', '没有可用的驱动账号')
+        try:
+            adapter = AdapterFactory.create_adapter(drive_type, '', config={}, no_login=True)
+        except Exception:
+            adapter = None
+        if adapter is None:
+            raise not_found('DRIVE_ACCOUNT_NOT_FOUND', '没有可用的驱动账号')
     pwd_id, passcode, extracted_pdir_fid, _ = adapter.extract_url(payload.shareurl)
     if not pwd_id:
         raise bad_request('TASK_SHAREURL_INVALID', '无法解析分享链接')

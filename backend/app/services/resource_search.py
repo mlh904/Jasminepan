@@ -188,16 +188,12 @@ def fetch_task_suggestions(
     source_filter = _normalize_source_keys(sources)
 
     enabled_drive_types = list_available_drive_types(db)
-    if not enabled_drive_types:
-        return ([], False, "没有可用的网盘账号（enabled=true 且 runtime_status=active），已隐藏不支持的资源")
-    if dt_filter and dt_filter not in enabled_drive_types:
-        return ([], False, f"指定网盘类型没有可用账号：{dt_filter}")
 
     requested_types = _normalize_drive_types(drive_types)
     if dt_filter:
         search_drive_types = [dt_filter]
     elif requested_types:
-        search_drive_types = [x for x in requested_types if x in enabled_drive_types] or list(enabled_drive_types)
+        search_drive_types = [x for x in requested_types if x in enabled_drive_types] or list(enabled_drive_types) or list(requested_types)
     else:
         search_drive_types = list(enabled_drive_types)
     allowed_drive_types = set(search_drive_types)
@@ -290,10 +286,11 @@ def fetch_task_suggestions(
         if not url:
             continue
         dt = AdapterRegistry.detect_drive_type(url)
-        if not dt or str(dt) not in enabled_drive_types:
+        _juhe_passthrough = (not enabled_drive_types) and str(item.get('source_key') or '') == 'juhe'
+        if not _juhe_passthrough and (not dt or str(dt) not in enabled_drive_types):
             removed_by_accounts += 1
             continue
-        if str(dt) not in allowed_drive_types:
+        if str(dt) not in allowed_drive_types and not (_juhe_passthrough and not allowed_drive_types):
             removed_by_drive_type += 1
             continue
         name = item.get("taskname") if item.get("taskname") else item.get("content", "")

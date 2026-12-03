@@ -123,7 +123,7 @@ export async function previewShare(payload: {
   tmdb_id?: number | null
   tmdb_media_type?: string | null
 }) {
-  const { data } = await http.post<SharePreviewResponse>('/tasks/share/preview', payload)
+  const { data } = await http.post<SharePreviewResponse>('/tasks/share/preview', payload, { headers: { 'X-Silent-Toast': '1' } })
   return data
 }
 
@@ -137,7 +137,7 @@ export async function previewShareBatch(payload: { shareurls: string[]; account_
     const { data } = await http.post<SharePreviewBatchResponse>(
       '/tasks/share/preview-batch',
       { shareurls: batch, account_name: accountName },
-      { headers: { 'X-Retryable': '1' } },
+      { headers: { 'X-Retryable': '1', 'X-Silent-Toast': '1' } },
     )
     return data
   }
@@ -245,6 +245,6 @@ export async function fetchTaskSuggestions(q: string, d: number, drive_type?: st
   const params: Record<string, any> = { q, d }
   const dt = String(drive_type || '').trim()
   if (dt) params.drive_type = dt
-  const { data } = await http.get('/tasks/suggestions', { params, timeout: 60000 })
+  const { data } = await http.get('/tasks/suggestions', { params, timeout: 120000 })
   return data
 }

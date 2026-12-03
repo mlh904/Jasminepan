@@ -123,9 +123,9 @@ AUDIT_ACTIONS: dict[str, tuple[str, str]] = {
     "drive_account.auth_captcha": ("drive_account", "登录验证码"),
     "drive_account.auth_sms_send": ("drive_account", "发送短信验证码"),
     "drive_account.auth_sms_submit": ("drive_account", "提交短信验证码"),
-    "drive_account.auth_qrcode_start": ("drive_account", "开始扫码登录"),
-    "drive_account.auth_qrcode_poll": ("drive_account", "轮询扫码状态"),
-    "drive_account.auth_qrcode_confirm": ("drive_account", "确认扫码登录"),
+"drive_account.auth_qrcode_start": ("drive_account", "开始扫码登录"),
+"drive_account.auth_qrcode_poll": ("drive_account", "轮询扫码登录状态"),
+"drive_account.auth_qrcode_confirm": ("drive_account", "确认扫码登录"),
     # 插件
     "plugin.refresh": ("plugin", "刷新插件"),
     "plugin.update": ("plugin", "更新插件"),

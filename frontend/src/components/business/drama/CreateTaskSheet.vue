@@ -6,7 +6,8 @@ import {
   X, Eye, Loader2, ChevronDown, ChevronUp, Folder, FolderOpen, Search,
   Play, ArrowUp, ArrowDown, FileText, ChevronRight, GripVertical, BookOpen, Check,
 } from 'lucide-vue-next'
-import { previewShare, previewShareBatch, browseDrive, fetchTasks } from '@/api/tasks'
+import { previewShare,
+  runTask, previewShareBatch, browseDrive, fetchTasks } from '@/api/tasks'
 import type { TaskSuggestionItem } from '@/types/resourceSearch'
 import ResourceSearchDialog, { type ResourceSearchAction } from '@/components/business/drama/ResourceSearchDialog.vue'
 import SharePreviewDialog from '@/components/business/drama/SharePreviewDialog.vue'
@@ -1424,12 +1425,20 @@ async function handleSubmit() {
   const payload = buildPayload()
   submitting.value = true
   try {
+  let createdTask: any
     if (isEditing.value && props.editTask) {
       await updateMutation.mutateAsync({ taskId: props.editTask.id, payload })
     } else {
-      await createMutation.mutateAsync(payload)
+      createdTask = await createMutation.mutateAsync(payload)
     }
     toast.success('保存成功')
+  if (!isEditing.value && createdTask?.id) {
+    try {
+      await runTask(createdTask.id)
+    } catch {
+      toast.info("任务已创建，转存启动失败，请手动运行一次")
+    }
+  }
     resetAndClose()
   } catch (e: any) {
     toast.error(e?.message || '保存失败')
@@ -2451,4 +2460,6 @@ function getTmdbPoster(item: TMDBBrief): string {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+
 </style>

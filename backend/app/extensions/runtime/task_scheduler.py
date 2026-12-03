@@ -468,6 +468,9 @@ def run_drive_account_probe() -> None:
         account_ids = []
         skipped = 0
         for account in accounts:
+            if str(getattr(account, "runtime_status", "") or "") == "pending_auth":
+                skipped += 1
+                continue
             if enabled_only and not bool(getattr(account, "enabled", False)):
                 skipped += 1
                 continue

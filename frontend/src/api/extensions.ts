@@ -26,6 +26,7 @@ export async function createDriveAccount(payload: {
   enabled: boolean
   is_default: boolean
   capacity_warning_threshold?: number
+  qrcode_pending?: boolean
 }) {
   const { data } = await http.post<DriveAccountItem>('/drive-accounts', payload)
   return data
@@ -110,6 +111,7 @@ export async function startDriveAccountQrcodeAuth(accountId: number) {
   })
   return data as any
 }
+
 
 export async function pollDriveAccountQrcodeAuth(sessionId: string) {
   const { data } = await http.post<DriveAccountItem>(`/drive-accounts/auth/${sessionId}/qrcode/poll`, null, {

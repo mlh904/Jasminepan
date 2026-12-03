@@ -1,9 +1,10 @@
-export type ResourceSearchSourceKey = 'net' | 'cloudsaver' | 'pansou'
+export type ResourceSearchSourceKey = 'net' | 'cloudsaver' | 'pansou' | 'juhe'
 
 export const RESOURCE_SEARCH_SOURCE_LABELS: Record<string, string> = {
   net: 'Net',
   cloudsaver: 'CloudSaver',
   pansou: 'PanSou',
+  juhe: '聚合搜索',
 }
 
 export type ResourceSearchSourceItem = {
@@ -55,4 +56,3 @@ export type TaskSuggestionVerifyResponse = {
   valid: number
   invalid: number
 }
-

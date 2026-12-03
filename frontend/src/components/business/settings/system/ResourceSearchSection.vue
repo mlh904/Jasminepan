@@ -19,6 +19,7 @@ const form = reactive({
   net: { enabled: true },
   cloudsaver: { enabled: false, server: '', username: '', passwordInput: '' },
   pansou: { enabled: false, server: '' },
+  juhe: { enabled: false, server: '' },
 })
 
 watch(rsData, (d) => {
@@ -29,12 +30,15 @@ watch(rsData, (d) => {
   if (cs) { form.cloudsaver.enabled = cs.enabled; form.cloudsaver.server = cs.server || ''; form.cloudsaver.username = cs.username || '' }
   const ps = d.sources.find((s) => s.key === 'pansou')
   if (ps) { form.pansou.enabled = ps.enabled; form.pansou.server = ps.server || '' }
+  const juhe = d.sources.find((s) => s.key === 'juhe')
+  if (juhe) { form.juhe.enabled = juhe.enabled; form.juhe.server = juhe.server || '' }
 }, { immediate: true })
 
 function saveSource(key: ResourceSearchSourceKey) {
   let payload: any = {}
   if (key === 'net') payload = { enabled: form.net.enabled }
   else if (key === 'pansou') payload = { enabled: form.pansou.enabled, server: form.pansou.server.trim() || null }
+  else if (key === 'juhe') payload = { enabled: form.juhe.enabled, server: form.juhe.server.trim() }
   else {
     payload = { enabled: form.cloudsaver.enabled, server: form.cloudsaver.server.trim() || null, username: form.cloudsaver.username.trim() || null }
     const pw = form.cloudsaver.passwordInput.trim()
@@ -113,6 +117,22 @@ function saveSource(key: ResourceSearchSourceKey) {
         </div>
         <template #footer>
           <Button size="sm" :disabled="mutation.isPending.value" @click="saveSource('pansou')">
+            <Save class="mr-1.5 h-3.5 w-3.5" /> 保存
+          </Button>
+        </template>
+      </SettingCard>
+
+      <!-- 聚合搜索 -->
+      <SettingCard title="聚合搜索 (juhe)" description="对接聚合搜索服务">
+        <template #actions>
+          <ToggleSwitch v-model="form.juhe.enabled" />
+        </template>
+        <div>
+          <label class="mb-1 block text-xs text-[hsl(var(--muted-foreground))]">服务器地址</label>
+          <Input v-model="form.juhe.server" placeholder="http://..." />
+        </div>
+        <template #footer>
+          <Button size="sm" :disabled="mutation.isPending.value" @click="saveSource('juhe')">
             <Save class="mr-1.5 h-3.5 w-3.5" /> 保存
           </Button>
         </template>

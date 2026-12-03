@@ -9,6 +9,7 @@ import {
   sendDriveAccountSms,
   startDriveAccountAuth,
   startDriveAccountQrcodeAuth,
+  
   submitDriveAccountCaptcha,
   submitDriveAccountSms,
 } from '@/api/extensions'
@@ -30,14 +31,12 @@ interface Props {
   /** 由 409 挑战触发时传入 */
   initialChallenge?: DriveAccountAuthChallenge | null
   /** 直接发起（TV）扫码 */
-  startQrcode?: boolean
 }
 
 const props = withDefaults(defineProps<Props>(), {
   accountName: '',
   driveType: '',
   initialChallenge: null,
-  startQrcode: false,
 })
 
 const emit = defineEmits<{
@@ -67,9 +66,10 @@ const driveType = computed(() =>
 const canStartQrcode = computed(() => supportsQrcodeAuth(driveType.value))
 const isTvQrcodeDrive = computed(() => supportsTvQrcodeAuth(driveType.value))
 const qrcodeButtonText = computed(() => (isTvQrcodeDrive.value ? 'TV 扫码登录' : '扫码登录'))
-const qrcodeAlertTitle = computed(() =>
-  isTvQrcodeDrive.value ? '请使用对应 TV 客户端扫描二维码完成登录。' : '请使用手机扫描二维码完成登录。',
-)
+const qrcodeAlertTitle = computed(() => {
+  if (driveType.value === 'cloud139') return '请使用中国移动云盘APP扫码，并在手机端登录确认。'
+  return isTvQrcodeDrive.value ? '请使用对应 TV 客户端扫描二维码完成登录。' : '请使用手机扫描二维码完成登录。'
+})
 const qrcodeSuccessMessage = computed(() => (isTvQrcodeDrive.value ? 'TV 凭据已保存' : '扫码成功，账号已登录'))
 const qrcodeImageSrc = computed(() => String(payload.value.qrcode_image || payload.value.qrcode_url || '').trim())
 
@@ -189,6 +189,7 @@ async function submitCaptcha() {
   }
 }
 
+
 async function handleSendSms() {
   if (!sessionId.value) return
   smsSending.value = true
@@ -267,7 +268,7 @@ function bootstrap() {
     if (method.value === 'qrcode') startAutoPoll()
     return
   }
-  if (props.startQrcode && canStartQrcode.value) {
+  if (canStartQrcode.value) {
     method.value = 'qrcode'
     startQrcodeFlow()
     return

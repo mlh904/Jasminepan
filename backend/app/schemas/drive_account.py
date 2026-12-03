@@ -17,7 +17,7 @@ class DriveAccountBase(BaseModel):
 
 
 class DriveAccountCreateIn(DriveAccountBase):
-    pass
+    qrcode_pending: bool = False
 
 
 class DriveAccountUpdateIn(BaseModel):

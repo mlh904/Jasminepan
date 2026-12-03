@@ -18,16 +18,18 @@ const props = withDefaults(defineProps<Props>(), {
   submitting: false,
 })
 
+interface AccountFormPayload {
+  name: string
+  drive_type: string
+  config: Record<string, any>
+  enabled: boolean
+  is_default: boolean
+  capacity_warning_threshold: number
+}
+
 const emit = defineEmits<{
   close: []
-  save: [payload: {
-    name: string
-    drive_type: string
-    config: Record<string, any>
-    enabled: boolean
-    is_default: boolean
-    capacity_warning_threshold: number
-  }]
+  save: [payload: AccountFormPayload]
 }>()
 
 const state = reactive({
@@ -153,16 +155,21 @@ function handleClose() {
   emit('close')
 }
 
-function handleSubmit() {
-  emit('save', {
+function formPayload(): AccountFormPayload {
+  return {
     name: state.name.trim(),
     drive_type: state.drive_type,
     config: cloneConfig(state.configData),
     enabled: state.enabled,
     is_default: state.is_default,
     capacity_warning_threshold: state.capacity_warning_threshold,
-  })
+  }
 }
+
+function handleSubmit() {
+  emit('save', formPayload())
+}
+
 </script>
 
 <template>

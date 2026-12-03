@@ -520,6 +520,73 @@ class PanSouProvider(SearchProvider):
             return ProviderResult()
 
 
+class JuheProvider(SearchProvider):
+    key = "juhe"
+    display_name = "聚合搜索"
+    default_enabled = False
+    config_fields = ("server",)
+    public_fields = ("server",)
+
+    def search(
+        self,
+        keyword: str,
+        deep: int,
+        *,
+        drive_type: str | None = None,
+        drive_types: list[str] | None = None,
+        config: dict[str, Any] | None = None,
+    ) -> ProviderResult:
+        try:
+            cfg = config or {}
+            server = str(cfg.get("server") or "").strip()
+            if not server:
+                return ProviderResult()
+            response = requests.get(
+                f"{server}/api/search",
+                params={"keyword": keyword},
+                timeout=55,
+            )
+            data = response.json()
+            if not isinstance(data, dict):
+                return ProviderResult()
+
+            items: list[dict[str, Any]] = []
+            link_set: set[str] = set()
+            allowed_hosts = {"yun.139.com", "pan.quark.cn"}
+            for group_name in ("yisou", "docs", "pan123", "yingpanshe"):
+                group = data.get(group_name)
+                if not isinstance(group, dict):
+                    continue
+                results = group.get("results")
+                if not isinstance(results, list):
+                    continue
+                for result in results:
+                    if not isinstance(result, dict):
+                        continue
+                    url = str(result.get("url") or "").strip()
+                    if not url or url in link_set:
+                        continue
+                    host = url.split("://", 1)[-1].split("/", 1)[0].split("?", 1)[0].split("#", 1)[0]
+                    host = host.rsplit("@", 1)[-1].split(":", 1)[0].lower().rstrip(".")
+                    if host not in allowed_hosts:
+                        continue
+                    link_set.add(url)
+                    items.append(
+                        {
+                            "shareurl": url,
+                            "taskname": str(result.get("title") or ""),
+                            "content": str(result.get("desc") or ""),
+                            "datetime": str(result.get("times") or ""),
+                            "channel": str(result.get("type") or ""),
+                            "source": "Juhe",
+                            "source_key": "juhe",
+                        }
+                    )
+            return ProviderResult(items=items)
+        except Exception:
+            return ProviderResult()
+
+
 _PROVIDERS: dict[str, SearchProvider] = {}
 
 
@@ -545,3 +612,4 @@ def provider_keys() -> tuple[str, ...]:
 register_provider(NetSearchProvider())
 register_provider(CloudSaverProvider())
 register_provider(PanSouProvider())
+register_provider(JuheProvider())

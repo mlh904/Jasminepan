@@ -89,7 +89,6 @@ const authDialog = reactive({
   accountName: '',
   driveType: '',
   challenge: null as DriveAccountAuthChallenge | null,
-  startQrcode: false,
 })
 
 // --- Delete dialog ---
@@ -169,6 +168,9 @@ const summary = computed(() => ({
 
 // --- status display (FIX: backend uses 'active', not 'ok') ---
 function getStatusMeta(account: DriveAccountItem): { dot: string; label: string; text: string } {
+  if (String(account.runtime_status || '').trim().toLowerCase() === 'pending_auth') {
+    return { dot: 'bg-amber-500', label: '待扫码认证', text: 'text-amber-600 dark:text-amber-400' }
+  }
   if (!account.enabled) return { dot: 'bg-gray-400', label: '已禁用', text: 'text-[hsl(var(--muted-foreground))]' }
   const st = String(account.runtime_status || '').trim().toLowerCase()
   if (st === 'active') return { dot: 'bg-green-500', label: '在线', text: 'text-green-600 dark:text-green-400' }
@@ -183,6 +185,14 @@ function hasAnyConfigValue(config: Record<string, any>) {
     if (typeof value === 'number') return !Number.isNaN(value)
     return String(value ?? '').trim() !== ''
   })
+}
+
+function hasCloud139Credentials(config: Record<string, any>) {
+  return Boolean(
+    String(config?.authorization || '').trim() ||
+    String(config?.cookie || '').trim() ||
+    (String(config?.username || '').trim() && String(config?.password || '').trim()),
+  )
 }
 
 function invalidateAccounts() {
@@ -263,14 +273,18 @@ function closeSheet() {
   editingAccount.value = null
 }
 
-async function handleSave(payload: {
+interface AccountFormPayload {
   name: string
   drive_type: string
   config: Record<string, any>
   enabled: boolean
   is_default: boolean
   capacity_warning_threshold: number
-}) {
+}
+
+// Both the sheet and the account list use openAuth to enter the same QR dialog flow.
+
+async function handleSave(payload: AccountFormPayload) {
   if (!editingAccount.value && !hasAnyConfigValue(payload.config)) {
     toast.error('请填写当前网盘所需的登录参数')
     return
@@ -278,16 +292,26 @@ async function handleSave(payload: {
   submitting.value = true
   try {
     if (editingAccount.value) {
+      const wasPendingQrcode = editingAccount.value.runtime_status === 'pending_auth'
+      const hasCredentials = hasCloud139Credentials(payload.config)
       await updateMutation.mutateAsync({
         accountId: editingAccount.value.id,
         payload: {
           name: payload.name,
           config: payload.config,
-          enabled: payload.enabled,
-          is_default: payload.is_default,
+          enabled: wasPendingQrcode ? false : payload.enabled,
+          is_default: wasPendingQrcode ? false : payload.is_default,
           capacity_warning_threshold: payload.capacity_warning_threshold,
         },
       })
+      if (wasPendingQrcode && hasCredentials) {
+        const probed = await probeDriveAccount(editingAccount.value.id, { silentToast: true })
+        if (String(probed?.runtime_status || '').toLowerCase() !== 'active') {
+          throw new Error(String(probed?.last_error || '网盘凭据验证失败'))
+        }
+        if (payload.enabled) await setDriveAccountStatus(editingAccount.value.id, true, { silentToast: true })
+        if (payload.is_default) await defaultMutation.mutateAsync(editingAccount.value.id)
+      }
       toast.success('账号已更新')
       closeSheet()
     } else {
@@ -479,25 +503,22 @@ function openAuthByChallenge(
   authDialog.accountName = accountName
   authDialog.driveType = driveType
   authDialog.challenge = challenge
-  authDialog.startQrcode = false
   authDialog.open = true
 }
-function openAuth(account: DriveAccountItem, startQrcode = false) {
+function openAuth(account: DriveAccountItem) {
   authDialog.accountId = account.id
   authDialog.accountName = account.name
   authDialog.driveType = account.drive_type
   authDialog.challenge = null
-  authDialog.startQrcode = startQrcode
   authDialog.open = true
 }
 function closeAuthDialog() {
   authDialog.open = false
   authDialog.challenge = null
-  authDialog.startQrcode = false
 }
-function handleAuthSuccess() {
-  closeAuthDialog()
-  invalidateAccounts()
+async function handleAuthSuccess() {
+ closeAuthDialog()
+ invalidateAccounts()
 }
 
 // --- Probe scheduler save ---
@@ -804,7 +825,7 @@ async function saveScheduler() {
               <CalendarCheck class="mr-1 h-3 w-3" />
               {{ signingIds.has(account.id) ? '签到中' : '签到' }}
             </Button>
-            <Button v-if="canWrite" variant="ghost" size="sm" class="h-7 px-2 text-xs" @click="openAuth(account, supportsTvQrcodeAuth(account.drive_type))">
+            <Button v-if="canWrite" variant="ghost" size="sm" class="h-7 px-2 text-xs" @click="openAuth(account)">
               <component :is="supportsTvQrcodeAuth(account.drive_type) ? QrCode : ShieldCheck" class="mr-1 h-3 w-3" />
               {{ supportsTvQrcodeAuth(account.drive_type) ? 'TV 扫码' : '认证' }}
             </Button>
@@ -856,7 +877,6 @@ async function saveScheduler() {
       :account-name="authDialog.accountName"
       :drive-type="authDialog.driveType"
       :initial-challenge="authDialog.challenge"
-      :start-qrcode="authDialog.startQrcode"
       @close="closeAuthDialog"
       @success="handleAuthSuccess"
     />
