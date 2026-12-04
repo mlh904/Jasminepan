@@ -520,6 +520,24 @@ class PanSouProvider(SearchProvider):
             return ProviderResult()
 
 
+# 聚合搜索（juhe）允许透传的分享链接域名。
+# 仅放行已确认可稳定转存/预览的网盘；其余域名会被静默丢弃，
+# 如需支持新网盘，请在此处补域名，或在下方改为按 AdapterRegistry.detect_drive_type 判定。
+JUHE_ALLOWED_HOSTS = frozenset({"yun.139.com", "pan.quark.cn"})
+
+# 单次聚合搜索的读超时（秒）。上游其它搜索源为 15~25 秒，
+# 这里与之对齐，避免一个源把整个搜索对话框拖住。
+JUHE_TIMEOUT_SECONDS = 25
+
+
+def _juhe_host(url: str) -> str:
+    """从分享链接中取出裸域名（去掉 scheme / 路径 / 查询串 / 认证段 / 端口）。"""
+    host = str(url or "").strip().split("://", 1)[-1]
+    host = host.split("/", 1)[0].split("?", 1)[0].split("#", 1)[0]
+    host = host.rsplit("@", 1)[-1].split(":", 1)[0].lower().rstrip(".")
+    return host
+
+
 class JuheProvider(SearchProvider):
     key = "juhe"
     display_name = "聚合搜索"
@@ -536,55 +554,60 @@ class JuheProvider(SearchProvider):
         drive_types: list[str] | None = None,
         config: dict[str, Any] | None = None,
     ) -> ProviderResult:
-        try:
-            cfg = config or {}
-            server = str(cfg.get("server") or "").strip()
-            if not server:
-                return ProviderResult()
-            response = requests.get(
-                f"{server}/api/search",
-                params={"keyword": keyword},
-                timeout=55,
-            )
-            data = response.json()
-            if not isinstance(data, dict):
-                return ProviderResult()
-
-            items: list[dict[str, Any]] = []
-            link_set: set[str] = set()
-            allowed_hosts = {"yun.139.com", "pan.quark.cn"}
-            for group_name in ("yisou", "docs", "pan123", "yingpanshe"):
-                group = data.get(group_name)
-                if not isinstance(group, dict):
-                    continue
-                results = group.get("results")
-                if not isinstance(results, list):
-                    continue
-                for result in results:
-                    if not isinstance(result, dict):
-                        continue
-                    url = str(result.get("url") or "").strip()
-                    if not url or url in link_set:
-                        continue
-                    host = url.split("://", 1)[-1].split("/", 1)[0].split("?", 1)[0].split("#", 1)[0]
-                    host = host.rsplit("@", 1)[-1].split(":", 1)[0].lower().rstrip(".")
-                    if host not in allowed_hosts:
-                        continue
-                    link_set.add(url)
-                    items.append(
-                        {
-                            "shareurl": url,
-                            "taskname": str(result.get("title") or ""),
-                            "content": str(result.get("desc") or ""),
-                            "datetime": str(result.get("times") or ""),
-                            "channel": str(result.get("type") or ""),
-                            "source": "Juhe",
-                            "source_key": "juhe",
-                        }
-                    )
-            return ProviderResult(items=items)
-        except Exception:
+        cfg = config or {}
+        server = str(cfg.get("server") or "").strip()
+        if not server:
             return ProviderResult()
+        try:
+            response = requests.get(
+                f"{server.rstrip('/')}/api/search",
+                params={"keyword": keyword},
+                timeout=JUHE_TIMEOUT_SECONDS,
+            )
+            response.raise_for_status()
+            data = response.json()
+        except Exception as exc:
+            # 静默吞异常会让用户以为"搜不到"，这里至少留一条告警便于排查。
+            logger.warning("[juhe] 聚合搜索请求失败 server=%s keyword=%s: %s", server, keyword, exc)
+            return ProviderResult()
+        if not isinstance(data, dict):
+            logger.warning("[juhe] 响应不是 JSON 对象 server=%s", server)
+            return ProviderResult()
+
+        items: list[dict[str, Any]] = []
+        link_set: set[str] = set()
+        dropped = 0
+        for group_name in ("yisou", "docs", "pan123", "yingpanshe"):
+            group = data.get(group_name)
+            if not isinstance(group, dict):
+                continue
+            results = group.get("results")
+            if not isinstance(results, list):
+                continue
+            for result in results:
+                if not isinstance(result, dict):
+                    continue
+                url = str(result.get("url") or "").strip()
+                if not url or url in link_set:
+                    continue
+                if _juhe_host(url) not in JUHE_ALLOWED_HOSTS:
+                    dropped += 1
+                    continue
+                link_set.add(url)
+                items.append(
+                    {
+                        "shareurl": url,
+                        "taskname": str(result.get("title") or ""),
+                        "content": str(result.get("desc") or ""),
+                        "datetime": str(result.get("times") or ""),
+                        "channel": str(result.get("type") or ""),
+                        "source": "Juhe",
+                        "source_key": "juhe",
+                    }
+                )
+        if dropped:
+            logger.debug("[juhe] 已过滤 %s 条不在白名单域名的结果", dropped)
+        return ProviderResult(items=items)
 
 
 _PROVIDERS: dict[str, SearchProvider] = {}

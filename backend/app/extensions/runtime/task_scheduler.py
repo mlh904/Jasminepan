@@ -91,6 +91,7 @@ class TaskSchedulerManager:
                 max_instances=1,
                 coalesce=True,
                 misfire_grace_time=60,
+                jitter=20,
             )
         except Exception as e:
             logger.error(f"同步执行兜底调度加载失败: {e}")
@@ -155,6 +156,7 @@ class TaskSchedulerManager:
                 max_instances=1,
                 coalesce=True,
                 misfire_grace_time=60,
+                jitter=20,
             )
         except Exception as e:
             logger.error(f"任务调度 crontab 无效 job_id={job_id} crontab={getattr(setting, 'crontab', '')}: {e}")
@@ -181,6 +183,7 @@ class TaskSchedulerManager:
                 max_instances=1,
                 coalesce=True,
                 misfire_grace_time=60,
+                jitter=20,
             )
         except Exception as e:
             logger.error(f"TMDB 缓存调度 crontab 无效 job_id={job_id} crontab={getattr(setting, 'crontab', '')}: {e}")
@@ -217,6 +220,7 @@ class TaskSchedulerManager:
                 max_instances=1,
                 coalesce=True,
                 misfire_grace_time=60,
+                jitter=20,
             )
         except Exception as e:
             logger.error(f"驱动账号探测调度 crontab 无效 job_id={job_id} crontab={getattr(setting, 'crontab', '')}: {e}")

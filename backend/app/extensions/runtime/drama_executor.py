@@ -588,7 +588,7 @@ class DramaTaskExecutor:
                 file_names,
                 before_items={},
                 max_items=1000,
-                timeout_seconds=8,
+                timeout_seconds=30,
                 interval_seconds=0.5,
                 accept_partial_best=True,
             )
@@ -670,6 +670,15 @@ class DramaTaskExecutor:
                     batch_saved = recovered
                     source = recovered_source
                     matched_saved = recovered_matched
+                if recovered_matched <= matched_saved:
+                    target_names = [str(getattr(item, "target_name", "") or "").strip() for item in batch]
+                    if target_names and target_names != batch_names:
+                        recovered2, recovered2_source = self._recover_saved_fids_from_dir(dest_fid=actual_save_fid, file_names=target_names)
+                        recovered2_matched = sum(1 for fid in recovered2 if str(fid or "").strip())
+                        if recovered2_matched > matched_saved:
+                            batch_saved = recovered2
+                            source = recovered2_source
+                            matched_saved = recovered2_matched
             if batch_saved:
                 self._line(f"saved_fids: {matched_saved}/{len(batch_saved)}（来源={source}）")
             else:

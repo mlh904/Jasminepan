@@ -762,6 +762,18 @@ async function applyAutoRunweekFromTmdb(tmdbId: number, mediaType: 'tv' | 'movie
   }
 }
 
+const autoNextUpdateLabel = computed(() => {
+  const days = Array.from(new Set((state.runweek || []).map((x: any) => Number(x)).filter((x: number) => Number.isFinite(x) && x >= 1 && x <= 7)))
+  if (!days.length) return '下次自动更新：暂未获取到 TMDB 播出星期'
+  const today = new Date()
+  for (let offset = 0; offset < 7; offset++) {
+    const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() + offset)
+    const rw = d.getDay() === 0 ? 7 : d.getDay()
+    if (days.includes(rw)) return `下次自动更新：${d.getMonth() + 1}月${d.getDate()}日（周${'一二三四五六日'[rw - 1]}）`
+  }
+  return '下次自动更新：暂未获取到 TMDB 播出星期'
+})
+
 function initAdditionDefaults() {
   const addition: Record<string, Record<string, any>> = {}
   for (const plugin of plugins.value) {
@@ -2109,6 +2121,7 @@ function getTmdbPoster(item: TMDBBrief): string {
                   <option value="manual">手动</option>
                 </select>
               </div>
+        <div v-if="state.runweek_mode === 'auto'" style="font-size:12px;opacity:.75;margin-top:4px">{{ autoNextUpdateLabel }}</div>
               <div v-if="state.runweek_mode === 'manual'">
                 <label class="field-label">更新日（周几）</label>
                 <div class="flex flex-wrap gap-2">
