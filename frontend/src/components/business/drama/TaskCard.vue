@@ -1,15 +1,22 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { TaskItem } from '@/types/tasks'
 import type { ResolvedTaskAccount } from '@/utils/taskAccount'
 import { getDriveTypeLabel } from '@/utils/driveType'
-import { Play, Pencil, Trash2, Power, Link2, FolderClosed, History, ShieldAlert, Camera } from 'lucide-vue-next'
+import { Play, Pencil, Trash2, Power, Link2, FolderClosed, History, ShieldAlert, Camera, ImageOff } from 'lucide-vue-next'
 
 const props = defineProps<{
   task: TaskItem
   /** 任务生效的网盘账号（由页面基于账号列表解析，自动任务解析为默认账号） */
   account?: ResolvedTaskAccount
 }>()
+
+const posterFailed = ref(false)
+const posterUrl = computed(() => {
+  const path = props.task.tmdb_poster_path
+  return props.task.tmdb_id && path?.startsWith('/') ? `https://image.tmdb.org/t/p/w185${path}` : ''
+})
+watch(posterUrl, () => { posterFailed.value = false })
 
 const emit = defineEmits<{
   'run-once': [task: TaskItem]
@@ -172,6 +179,10 @@ const syncCount = computed(() => (props.task.sync_task_uids || []).length)
   >
     <!-- 标题 + 状态 -->
     <header class="drama-card__head">
+      <div class="drama-card__poster">
+        <img v-if="posterUrl && !posterFailed" :src="posterUrl" :alt="`${task.taskname}海报`" loading="lazy" @error="posterFailed = true" />
+        <ImageOff v-else class="h-6 w-6" aria-label="暂无海报" />
+      </div>
       <h3 class="drama-card__title" :title="task.taskname">{{ task.taskname }}</h3>
       <div class="drama-card__tags">
         <span v-if="airStatusLabel" class="pill" :class="isEnded ? 'pill--teal' : 'pill--info'">
@@ -285,6 +296,20 @@ const syncCount = computed(() => (props.task.sync_task_uids || []).length)
   justify-content: space-between;
   gap: 0.5rem;
 }
+
+.drama-card__poster {
+  width: 48px;
+  height: 72px;
+  flex-shrink: 0;
+  border-radius: 6px;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: hsl(var(--muted));
+  color: hsl(var(--muted-foreground));
+}
+.drama-card__poster img { width: 100%; height: 100%; object-fit: cover; }
 
 .drama-card__title {
   flex: 1;

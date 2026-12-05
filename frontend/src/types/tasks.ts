@@ -65,6 +65,7 @@ export type TaskItem = {
   shareurls?: TaskShareUrlItem[]
   tmdb_id?: number | null
   tmdb_media_type?: string | null
+  tmdb_poster_path?: string | null
   tmdb_status?: string | null
   tmdb_is_ended?: boolean | null
   drama_update_progress?: {

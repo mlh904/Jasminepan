@@ -28,6 +28,10 @@ from app.services import audit
 from app.services.drama_share_autoupdate import is_115_auto_update_task, resolve_drama_shareurl_update
 from app.services.drive_account_lsdir_scan import trigger_drive_account_lsdir_targeted_scan
 from app.services.system_settings import get_save_rule_runtime_config
+from app.services.task_savepath_snapshot import (
+    get_successful_transfers,
+    record_successful_transfers_from_names,
+)
 from app.services.task_share_links import (
     STATUS_INVALID,
     STATUS_OK,
@@ -258,6 +262,99 @@ class TaskExecutor:
             row.transferred_history_json = json.dumps(merged, ensure_ascii=False)
 
         self._write_with_session(_persist)
+
+
+    def _snapshot_today_skip_reason(self, *, task, task_data, log) -> str | None:
+        """快照前置检查：今天这集已在快照里记为转存成功，就整轮跳过。
+
+        在账号/插件/适配器初始化之前调用，因此不会检测分享链接、不会转存。
+        文件被移走也不影响：只认快照里的成功记录，不认目标目录。
+        明天的集是另一集（日期或集号不同），不受今天这条记录影响。
+        """
+        if str(task_data.get("task_type") or "") != "drama":
+            return None
+        today = str(task_data.get("tmdb_today_episode_date") or "").strip() or datetime.now(
+            ZoneInfo("Asia/Shanghai")
+        ).date().isoformat()
+        today_episodes = list(task_data.get("tmdb_today_episodes") or [])
+        if not today_episodes:
+            detail = task_data.get("tmdb_run_detail")
+            if isinstance(detail, dict) and detail:
+                try:
+                    today_episodes = _tmdb_episodes_airing_on(detail, date.fromisoformat(today))
+                except Exception:
+                    today_episodes = []
+        episodes: list[tuple[int, int]] = []
+        for item in today_episodes:
+            try:
+                season, episode = int(item[0]), int(item[1])
+            except (TypeError, ValueError, IndexError):
+                continue
+            if episode > 0 and (season, episode) not in episodes:
+                episodes.append((season, episode))
+        if not episodes:
+            return None
+        if str((task_data.get("extra") or {}).get("transfer_scope") or "").strip().lower() == "all":
+            log.line("快照检查：转存范围为全部未转存的集，今天这集已成功也不整轮跳过")
+            return None
+        task_uid = str(task_data.get("task_uid") or getattr(task, "task_uid", "") or "").strip()
+        if not task_uid:
+            return None
+        try:
+            done = self._read_with_session(
+                lambda db: {
+                    (int(item["season"]), int(item["episode"]))
+                    for item in get_successful_transfers(db, task_uid)
+                    if item["date"] == today
+                }
+            )
+        except Exception as exc:
+            logger.warning(
+                "快照成功记录读取失败，本轮不按快照跳过 task_uid=%s exc=%s", task_uid, exc
+            )
+            log.line("快照检查：成功记录读取失败，本轮不按快照跳过")
+            return None
+        labels = ", ".join(f"S{season:02d}E{episode:02d}" for season, episode in episodes)
+        missing = [ep for ep in episodes if ep not in done]
+        if missing:
+            missing_labels = ", ".join(f"S{s:02d}E{e:02d}" for s, e in missing)
+            log.line(f"快照检查：{today} {labels} 中 {missing_labels} 尚未转存成功，继续本轮")
+            return None
+        reason = f"快照已记录 {today} {labels} 转存成功，本轮跳过"
+        log.line(f"快照检查：{reason}（文件被移走也不影响，快照即凭证）")
+        return reason
+
+    def _record_snapshot_successful_transfers(self, *, task, task_data, tree, log) -> None:
+        """转存成功后把本轮实际保存的文件记进快照（只记成功的集）。"""
+        if str(task_data.get("task_type") or "") != "drama":
+            return
+        entries = getattr(tree, "_transferred_history_entries", None) or []
+        names: list[str] = []
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            for key in ("target_name", "origin_name"):
+                value = str(entry.get(key) or "").strip()
+                if value:
+                    names.append(value)
+                    break
+        if not names:
+            return
+        task_uid = str(task_data.get("task_uid") or getattr(task, "task_uid", "") or "").strip()
+        if not task_uid:
+            return
+        try:
+            recorded = self._write_with_session(
+                lambda db: record_successful_transfers_from_names(db, task_uid=task_uid, names=names)
+            )
+        except Exception as exc:
+            logger.warning("快照成功记录写入失败 task_uid=%s exc=%s", task_uid, exc)
+            log.line(f"快照成功记录写入失败：{exc}，不影响本次转存结果")
+            return
+        if recorded:
+            today = datetime.now(ZoneInfo("Asia/Shanghai")).date().isoformat()
+            labels = ", ".join(f"S{s:02d}E{e:02d}" for s, e in recorded)
+            log.line(f"快照已记下转存成功：{today} {labels}")
 
     def _capture_snapshot_outside_main_session(
         self,
@@ -722,6 +819,12 @@ class TaskExecutor:
             log.set_stage("validate_schedule")
             log.section("验证调度条件")
             schedule_skip_reason = evaluate_drama_schedule_skip_reason(task_data, line=log.line)
+        if not schedule_skip_reason:
+            # 快照凭证优先于目标目录现状：今天这集已成功就整轮跳过，
+            # 不再初始化账号/插件/适配器，不检测分享链接。
+            schedule_skip_reason = self._snapshot_today_skip_reason(
+                task=task, task_data=task_data, log=log
+            )
             if schedule_skip_reason:
                 logger.info(
                     "任务前置调度检查跳过 task_id=%s task_uid=%s reason=%s",
@@ -876,6 +979,9 @@ class TaskExecutor:
                     persist_execution=persist_execution,
                 )
                 self._persist_transferred_history(task=task, tree=tree)
+                self._record_snapshot_successful_transfers(
+                    task=task, task_data=task_data, tree=tree, log=log
+                )
             else:
                 log.set_stage("execute_generic")
                 log.section("转存任务")

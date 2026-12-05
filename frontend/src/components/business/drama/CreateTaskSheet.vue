@@ -7,7 +7,7 @@ import {
   Play, ArrowUp, ArrowDown, FileText, ChevronRight, GripVertical, BookOpen, Check,
 } from 'lucide-vue-next'
 import { previewShare,
-  runTask, previewShareBatch, browseDrive, fetchTasks } from '@/api/tasks'
+  runTask, previewShareBatch, browseDrive } from '@/api/tasks'
 import type { TaskSuggestionItem } from '@/types/resourceSearch'
 import ResourceSearchDialog, { type ResourceSearchAction } from '@/components/business/drama/ResourceSearchDialog.vue'
 import SharePreviewDialog from '@/components/business/drama/SharePreviewDialog.vue'
@@ -16,7 +16,7 @@ import { useToast } from '@/composables/useToast'
 import { useCreateTaskMutation, useUpdateTaskMutation, useCheckTaskShareUrlsMutation, useActivateTaskShareUrlMutation } from '@/hooks/mutations/tasks'
 import { useDriveAccountsQuery, usePluginsQuery } from '@/hooks/queries/extensions'
 import { useSyncTasksQuery } from '@/hooks/queries/sync'
-import { useTasksQuery, useMagicRegexQuery } from '@/hooks/queries/tasks'
+import { useMagicRegexQuery } from '@/hooks/queries/tasks'
 import { detectDriveTypeByUrl } from '@/utils/driveType'
 import type { DramaTaskPreset } from '@/types/dramaLauncher'
 import type { TaskItem, SharePreviewItem, DriveBrowseItem, TaskShareUrlItem } from '@/types/tasks'
@@ -41,7 +41,6 @@ const activateShareUrlMutation = useActivateTaskShareUrlMutation()
 const { data: accountsData } = useDriveAccountsQuery()
 const { data: syncTasksData } = useSyncTasksQuery()
 const { data: pluginsData } = usePluginsQuery()
-const { data: tasksData } = useTasksQuery()
 const { data: magicRegexData } = useMagicRegexQuery()
 
 const plugins = computed(() =>
@@ -95,6 +94,8 @@ const showPathBrowser = ref(false)
 const browsePath = ref('/')
 const browseItems = ref<DriveBrowseItem[]>([])
 const browseLoading = ref(false)
+const browseExists = ref(false)
+let browseRequestId = 0
 const browseError = ref('')
 
 // TMDB search state
@@ -119,8 +120,6 @@ const previewHint = ref('')
 const autoPreviewTimer = ref<any>(null)
 const autoLocateRunId = ref(0)
 const skipNextShareurlAutoLocate = ref(false)
-const savepathTouched = ref(false)
-const savepathLastApplied = ref('')
 const tmdbDetailCache = ref<Record<string, any>>({})
 const isInitializing = ref(false)
 
@@ -372,8 +371,6 @@ watch(
     tmdbSearchConfigured.value = true
     showStartfidPicker.value = false
     showPreviewModal.value = false
-    savepathTouched.value = Boolean(task)
-    savepathLastApplied.value = ''
     autoLocateRunId.value += 1
     // 关闭资源搜索弹窗
     showResourceSearch.value = false
@@ -817,13 +814,6 @@ function initAdditionFromTask(taskAddition: Record<string, any> | undefined | nu
   state.addition = addition
 }
 
-// Watch savepath manual edits
-watch(() => state.savepath, (newVal) => {
-  if (newVal && newVal !== savepathLastApplied.value) {
-    savepathTouched.value = true
-  }
-})
-
 // ===== Share URL Helpers =====
 function isCloud139HashShareurl(shareurl: string) {
   return /^https?:\/\/(?:yun|caiyun)\.139\.com/i.test(String(shareurl || '').trim())
@@ -863,37 +853,6 @@ function getShareurl(shareurl: string, dir?: { fid?: string; name?: string }) {
   return `${raw.split('#')[0]}#/list/share/${fid}`
 }
 
-function normalizeSavepath(value: string) {
-  const s = String(value || '').trim()
-  if (!s) return ''
-  const normalized = `/${s}`.replace(/\/+/g, '/')
-  return normalized.length > 1 ? normalized.replace(/\/+$/, '') : normalized
-}
-
-function cleanSavepathBase(savepath: string, taskname: string) {
-  let p = normalizeSavepath(savepath)
-  if (!p) return ''
-  p = p.replace(/\/S\d{1,3}$/i, '')
-  const name = String(taskname || '').trim()
-  if (!name) return p
-  const parts = p.split('/').filter(Boolean)
-  const last = String(parts.at(-1) || '')
-  if (!last) return p
-  if (last === name) return normalizeSavepath(parts.slice(0, -1).join('/'))
-  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  if (new RegExp(`^${escaped}\\s*\\(\\d{4}\\)$`).test(last)) {
-    return normalizeSavepath(parts.slice(0, -1).join('/'))
-  }
-  return p
-}
-
-function driveTypeForTask(task: TaskItem) {
-  const acc = (accountsData.value || []).find(a => String(a.name) === String(task.account_name || ''))
-  if (acc) return String(acc.drive_type || '').trim() || null
-  const byUrl = detectDriveTypeByUrl(task.shareurl)
-  return byUrl ? String(byUrl) : null
-}
-
 function currentDriveType() {
   if (state.account_choice !== '__AUTO__') {
     const acc = (accountsData.value || []).find(a => String(a.name) === state.account_choice)
@@ -901,60 +860,6 @@ function currentDriveType() {
   }
   const dt = detectDriveTypeByUrl(state.shareurl)
   return dt ? String(dt) : null
-}
-
-function existingTaskCategory(task: TaskItem) {
-  const savepath = normalizeSavepath(task.savepath)
-  if (savepath.includes('/动漫')) return '动漫'
-  if (savepath.includes('/综艺')) return '综艺'
-  const mt = String(task.tmdb_media_type || '').toLowerCase()
-  if (mt === 'movie') return '电影'
-  if (mt === 'tv') return '电视剧'
-  return ''
-}
-
-function categoryFromTmdb(mt: string, detail: any) {
-  const mediaType = String(mt || '').toLowerCase()
-  if (mediaType === 'movie') return '电影'
-  const genres = Array.isArray(detail?.genres) ? detail.genres : []
-  const ids = new Set<number>()
-  const names = new Set<string>()
-  for (const g of genres) {
-    const id = Number((g as any)?.id)
-    if (Number.isFinite(id) && id > 0) ids.add(id)
-    const n = String((g as any)?.name || '').trim().toLowerCase()
-    if (n) names.add(n)
-  }
-  const hasAnime = ids.has(16) || Array.from(names).some(n => n.includes('animation') || n.includes('动画'))
-  if (hasAnime) return '动漫'
-  const varietyIds = new Set([10764, 10767, 10763])
-  const hasVariety = Array.from(varietyIds).some(id => ids.has(id)) || Array.from(names).some(n => n.includes('reality') || n.includes('talk') || n.includes('真人秀') || n.includes('脱口秀'))
-  if (hasVariety) return '综艺'
-  return '电视剧'
-}
-
-function ensureCategorySegment(base: string, category: string) {
-  const p = normalizeSavepath(base)
-  const c = String(category || '').trim()
-  if (!p || !c) return p
-  const segs = p.split('/').filter(Boolean)
-  if (segs.includes(c)) return p
-  return normalizeSavepath(`${p}/${c}`)
-}
-
-function yearFromTmdbDetail(mt: string, detail: any) {
-  const mediaType = String(mt || '').toLowerCase()
-  const raw = mediaType === 'movie' ? String(detail?.release_date || '') : String(detail?.first_air_date || '')
-  if (raw.length >= 4 && /^\d{4}/.test(raw)) return Number(raw.slice(0, 4))
-  return null
-}
-
-function appendYearSuffix(name: string, year: number | null) {
-  const n = String(name || '').trim()
-  if (!n) return ''
-  if (!year || !Number.isFinite(year) || year < 1900 || year > 2100) return n
-  if (/\(\d{4}\)\s*$/.test(n)) return n
-  return `${n}(${year})`
 }
 
 async function getTmdbDetailForCurrent() {
@@ -973,69 +878,6 @@ async function getTmdbDetailForCurrent() {
     tmdbDetailCache.value[key] = null
     return null
   }
-}
-
-async function autoFillSavepath(runId: number) {
-  // Only fill savepath for new tasks when savepath is empty or was auto-applied
-  if (isEditing.value) return
-  if (savepathTouched.value) return
-  const currentSave = String(state.savepath || '').trim()
-  if (currentSave && currentSave !== savepathLastApplied.value) return
-
-  const dt = currentDriveType()
-  if (!dt) return
-
-  // Load tasks
-  let allTasks = tasksData.value
-  if (!allTasks || !allTasks.length) {
-    try {
-      allTasks = await fetchTasks()
-    } catch {
-      return
-    }
-  }
-  if (runId !== autoLocateRunId.value) return
-
-  const candidates = (allTasks || []).filter(t => driveTypeForTask(t) === dt && String(t.savepath || '').trim())
-  if (!candidates.length) return
-
-  // Get TMDB detail for category/year
-  const detail = await getTmdbDetailForCurrent()
-  if (runId !== autoLocateRunId.value) return
-
-  const mt = String(state.tmdb_media_type || '').toLowerCase()
-  const category = categoryFromTmdb(mt, detail)
-  const titleFromTmdb = String(detail?.name || detail?.title || '').trim()
-  const baseNameSeg = String(state.taskname || '').trim() || titleFromTmdb
-  const year = yearFromTmdbDetail(mt, detail)
-  const nameSeg = appendYearSuffix(baseNameSeg, year)
-  if (!nameSeg) return
-
-  const filteredByCat = candidates.filter(t => existingTaskCategory(t) === category)
-  const pool = filteredByCat.length ? filteredByCat : candidates
-
-  const counts = new Map<string, number>()
-  const firstIdx = new Map<string, number>()
-  for (let i = 0; i < pool.length; i++) {
-    const t = pool[i]
-    const base = cleanSavepathBase(t.savepath, t.taskname)
-    if (!base) continue
-    counts.set(base, (counts.get(base) || 0) + 1)
-    if (!firstIdx.has(base)) firstIdx.set(base, i)
-  }
-  const sorted = Array.from(counts.entries()).sort((a, b) => {
-    if (b[1] !== a[1]) return b[1] - a[1]
-    return (firstIdx.get(a[0]) || 0) - (firstIdx.get(b[0]) || 0)
-  })
-  const baseRoot = sorted[0]?.[0] || ''
-  if (!baseRoot) return
-
-  let root = ensureCategorySegment(baseRoot, category)
-  root = normalizeSavepath(root)
-  const suggested = normalizeSavepath(`${root}/${nameSeg}`)
-
-  state.savepath = suggested
-  savepathLastApplied.value = suggested
 }
 
 // Auto-preview: watch shareurl changes with debounce
@@ -1119,10 +961,7 @@ watch(() => state.shareurl, (newUrl, oldUrl) => {
         previewHint.value = '链接无效或无文件'
       }
 
-      // Step 4: Auto-fill savepath
-      if (runId === autoLocateRunId.value) {
-        autoFillSavepath(runId).catch(() => {})
-      }
+      // 保存路径始终由用户选择，不根据剧名、分类或其它任务自动拼接。
     } catch (e: any) {
       if (runId !== autoLocateRunId.value) return
       previewHint.value = '预览失败: ' + (e?.message || '网络错误')
@@ -1223,6 +1062,8 @@ async function openPathBrowser() {
 }
 
 async function loadBrowseDir(dirPath: string) {
+  const requestId = ++browseRequestId
+  browseExists.value = false
   browseLoading.value = true
   browseError.value = ''
   const accountName = state.account_choice !== '__AUTO__' ? state.account_choice : null
@@ -1233,13 +1074,17 @@ async function loadBrowseDir(dirPath: string) {
       shareurl: state.shareurl || null,
       max_items: 200,
     })
+    if (requestId !== browseRequestId) return
+    browseExists.value = data.exists
     browsePath.value = data.dir_path || dirPath
     browseItems.value = data.items || []
+    if (!data.exists) browseError.value = '目录不存在，请返回上一级选择已有目录'
   } catch (e: any) {
+    if (requestId !== browseRequestId) return
     browseError.value = e?.message || '浏览失败'
     browseItems.value = []
   } finally {
-    browseLoading.value = false
+    if (requestId === browseRequestId) browseLoading.value = false
   }
 }
 
@@ -1258,17 +1103,14 @@ function browseUp() {
 }
 
 function confirmPath() {
+  if (!browseExists.value || browseLoading.value) return
   state.savepath = browsePath.value
   showPathBrowser.value = false
 }
 
-function useCurrentPath(withTaskname: boolean) {
-  const base = browsePath.value || '/'
-  if (withTaskname && state.taskname?.trim()) {
-    state.savepath = `${base}/${state.taskname.trim()}`.replace(/\/+/g, '/')
-  } else {
-    state.savepath = base
-  }
+function useCurrentPath() {
+  if (!browseExists.value || browseLoading.value) return
+  state.savepath = browsePath.value || '/'
   showPathBrowser.value = false
 }
 
@@ -1758,12 +1600,9 @@ function getTmdbPoster(item: TMDBBrief): string {
           </div>
         </div>
         <div class="modal-bar flex gap-2 border-t border-[hsl(var(--border))] px-5 py-3">
-          <Button size="sm" class="rounded-full" @click="useCurrentPath(false)">使用当前文件夹</Button>
-          <Button v-if="state.taskname?.trim()" size="sm" variant="outline" class="rounded-full" @click="useCurrentPath(true)">
-            当前文件夹/{{ state.taskname.trim() }}
-          </Button>
+          <Button size="sm" class="rounded-full"  :disabled="browseLoading || !browseExists" @click="useCurrentPath()">使用当前文件夹</Button>
           <div class="flex-1" />
-          <Button size="sm" class="rounded-full" @click="confirmPath">确认选择此路径</Button>
+          <Button size="sm" class="rounded-full"  :disabled="browseLoading || !browseExists" @click="confirmPath">确认选择此路径</Button>
         </div>
       </div>
     </div>

@@ -186,31 +186,18 @@ def browse_drive_directory(db: Session, payload: DriveBrowseIn) -> DriveBrowseOu
     elif is_fid_mode:
         pdir_fid = dir_path
     else:
-        fid_list = adapter.get_fids([normalized_path]) or []
-        match = None
-        for item in fid_list:
-            item_path = item.get("file_path") or item.get("path") or item.get("filePath")
-            if item_path == normalized_path:
-                match = item
+        # 只读逐级解析，每层只列一次；不存在时立即返回，绝不创建目录。
+        pdir_fid = "0"
+        for name in (segment for segment in normalized_path.split("/") if segment):
+            listing = adapter.ls_dir(str(pdir_fid), max_items=0) or {}
+            if listing.get("code") not in (None, 0, "0"):
+                raise bad_request("DRIVE_BROWSE_FAILED", "读取网盘目录失败，请稍后重试")
+            children = ((listing.get("data") or {}).get("list")) or []
+            match = next((item for item in children if _bool_is_dir(item) and _pick_name(item) == name), None)
+            pdir_fid = _pick_fid(match) if match else None
+            if not pdir_fid:
                 break
-        if match is None and fid_list:
-            match = fid_list[0]
-        pdir_fid = str(match.get("fid")) if match and match.get("fid") else None
-
-        segments = [s for s in normalized_path.split("/") if s]
-        if segments:
-            accum_paths = ["/" + "/".join(segments[: i + 1]) for i in range(len(segments))]
-            fid_arr = adapter.get_fids(accum_paths) or []
-            fid_map: dict[str, str] = {}
-            for item in fid_arr:
-                item_path = item.get("file_path") or item.get("path") or item.get("filePath")
-                fid = item.get("fid")
-                if item_path and fid:
-                    fid_map[str(item_path)] = str(fid)
-            for i, name in enumerate(segments):
-                fid = fid_map.get(accum_paths[i])
-                if fid:
-                    paths.append(DriveBrowsePathOut(fid=fid, name=name))
+            paths.append(DriveBrowsePathOut(fid=pdir_fid, name=name))
 
     if not pdir_fid:
         return DriveBrowseOut(

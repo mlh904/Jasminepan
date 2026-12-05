@@ -306,11 +306,23 @@ def _task_out(
             if str(x or "").strip()
         ]
 
+    tmdb_poster_path: str | None = None
     tmdb_status: str | None = None
     tmdb_is_ended: bool | None = None
     drama_update_progress = None
     key = _tmdb_cache_key(item)
     if key is not None:
+        details = tmdb_payload_map.get(key) if isinstance(tmdb_payload_map, dict) else None
+        if isinstance(details, dict):
+            tmdb_poster_path = details.get("poster_path") or None
+        else:
+            language, poster_language = _tmdb_lang_pair(db)
+            tmdb_poster_path = db.execute(
+                select(TMDBMediaCache.poster_path).where(
+                    TMDBMediaCache.media_type == key[0], TMDBMediaCache.tmdb_id == key[1],
+                    TMDBMediaCache.language == language, TMDBMediaCache.poster_language == poster_language,
+                )
+            ).scalars().first()
         tmdb_status = tmdb_status_map.get(key) if isinstance(tmdb_status_map, dict) else _get_tmdb_status(db, key[0], key[1])
         if key[0] == "tv" and tmdb_status is not None:
             tmdb_is_ended = tmdb_status in ("Ended", "Canceled")
@@ -358,6 +370,7 @@ def _task_out(
         ],
         tmdb_id=getattr(item, "tmdb_id", None),
         tmdb_media_type=getattr(item, "tmdb_media_type", None),
+        tmdb_poster_path=tmdb_poster_path,
         tmdb_status=tmdb_status,
         tmdb_is_ended=tmdb_is_ended,
         drama_update_progress=drama_update_progress,

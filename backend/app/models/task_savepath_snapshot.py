@@ -26,4 +26,8 @@ class TaskSavepathSnapshot(Base):
     saved_latest_season: Mapped[int | None] = mapped_column(Integer, nullable=True)
     saved_latest_episode: Mapped[int | None] = mapped_column(Integer, nullable=True)
     saved_latest_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+
+    # 转存成功凭证：JSON 列表，元素为 {"date": "YYYY-MM-DD"(北京时间), "season": int, "episode": int, "status": "success", "saved_at": "YYYY-MM-DDTHH:MM:SS+08:00", "saved_names": [str, ...]}。
+    # 文件被移走后也不删除；capture 覆盖 files_json 时保留本字段。
+    successful_transfers_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     captured_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
