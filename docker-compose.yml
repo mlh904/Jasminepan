@@ -1,14 +1,23 @@
 name: jasminepan
 services:
   jasminepan:
-    build: .
-    image: jasminepan:latest
+    # 使用预构建镜像；如需本地构建，改成 build: . （或二者并存，build 优先）
+    image: ${JASMINEPAN_IMAGE:-jasminepan:latest}
     container_name: jasminepan
+    network_mode: bridge
     ports:
-      - "5115:5115"
+      # 冒号前可改，冒号后不可改
+      - "${JASMINEPAN_WEB_PORT:-5115}:5115"        # Web 管理台 + 302 直连
+      - "${JASMINEPAN_REVERSE_PORT:-5225}:5225"    # 302 反代端口（Emby / 飞牛反代）
     env_file:
       - .env
+    environment:
+      - TZ=Asia/Shanghai
+      - RUN_MIGRATIONS=1
     restart: unless-stopped
     volumes:
-      - ./jasminepan/data:/app/backend/data
-      - ./jasminepan/media:/media
+      - ./jasminepan/data:/app/backend/data                              # 必须：数据库、配置、CAS 缓存
+      - ./jasminepan/media:/media                                        # 可选：alist_strm_gen 插件生成 STRM
+      - ./jasminepan/strm:/strm                                          # 可选：项目自身生成 STRM
+      - ./jasminepan/nasfile:/app/backend/data/sync/nasfile              # 可选：同步任务的本地目录
+      # - /你的媒体目录:/media:ro                                        # 可选：挂载宿主机媒体目录做监控整理
