@@ -4,7 +4,7 @@ import json
 import logging
 import traceback
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -42,6 +42,38 @@ SHARE_LINK_STAGES = {"share_parse", "get_stoken", "fetch_share_items"}
 
 
 logger = logging.getLogger(__name__)
+
+
+def _tmdb_episodes_airing_on(details: dict[str, Any] | None, air_date: date) -> list[tuple[int, int]]:
+    """Return TMDB season/episode numbers whose air_date matches the given China-local day."""
+    if not isinstance(details, dict):
+        return []
+    target = air_date.isoformat()
+    found: set[tuple[int, int]] = set()
+
+    def add_episode(episode: Any, season_hint: Any = None) -> None:
+        if not isinstance(episode, dict) or str(episode.get("air_date") or "").strip() != target:
+            return
+        try:
+            season_number = int(episode.get("season_number") or season_hint or 0)
+            episode_number = int(episode.get("episode_number") or 0)
+        except (TypeError, ValueError):
+            return
+        if season_number >= 0 and episode_number > 0:
+            found.add((season_number, episode_number))
+
+    seasons_full = details.get("seasons_full") if isinstance(details.get("seasons_full"), list) else []
+    for season in seasons_full:
+        if not isinstance(season, dict):
+            continue
+        season_number = season.get("season_number")
+        episodes = season.get("episodes") if isinstance(season.get("episodes"), list) else []
+        for episode in episodes:
+            add_episode(episode, season_number)
+
+    add_episode(details.get("last_episode_to_air"))
+    add_episode(details.get("next_episode_to_air"))
+    return sorted(found)
 
 
 def _plugin_meta_value(payload: Any, key: str, default=None):
@@ -339,6 +371,8 @@ class TaskExecutor:
         changed_dirs: list[str] = []
         history_entries: list[Any] = []
         ok_count = 0
+        today_episode_source_matches = 0
+        today_episode_existing = 0
         last_exc: Exception | None = None
         last_stage = ""
         last_message = ""
@@ -352,7 +386,7 @@ class TaskExecutor:
             if total > 1:
                 log.set_stage("execute_drama")
                 log.section(f"分享链接 {index}/{total}")
-                log.line(f"链接: {url}")
+                log.line(f"检查第 {index}/{total} 条分享链接（访问信息已隐藏）")
                 if original_startfid and not is_active_link:
                     log.line("说明: 非主链接不应用起始文件（startfid 仅对主链接有效）")
             try:
@@ -371,7 +405,7 @@ class TaskExecutor:
                             )
                         )
                     except Exception:
-                        logger.warning("标记失效链接状态失败 task_id=%s url=%s", task_id, url)
+                        logger.warning("标记失效链接状态失败 task_id=%s", task_id)
                     if url not in previously_invalid:
                         newly_invalid_links.append({"url": url, "reason": f"阶段={stage}：{message}"})
                 log.line(f"FAIL: 阶段={stage} {message}")
@@ -383,6 +417,8 @@ class TaskExecutor:
             trees.append(tree)
             count = int(getattr(tree, "_transfer_count", 0) or 0)
             transfer_total += count
+            today_episode_source_matches += int(getattr(tree, "_today_episode_source_matches", 0) or 0)
+            today_episode_existing += int(getattr(tree, "_today_episode_existing", 0) or 0)
             for item in (getattr(tree, "_changed_relative_dirs", None) or []):
                 if item not in changed_dirs:
                     changed_dirs.append(item)
@@ -391,12 +427,12 @@ class TaskExecutor:
                 history_entries.extend(raw_entries)
             if total > 1:
                 log.line(f"OK: 本链接新增 {count} 个文件")
-                summaries.append(f"【链接 {index}/{total}】{url}\n{str(tree)}")
+                summaries.append(f"【链接 {index}/{total}】\n{str(tree)}")
             if persist_links:
                 try:
                     self._write_with_session(lambda db: mark_link_status(db, task_id, url, status=STATUS_OK))
                 except Exception:
-                    logger.warning("标记可用链接状态失败 task_id=%s url=%s", task_id, url)
+                    logger.warning("标记可用链接状态失败 task_id=%s", task_id)
 
         # 在 not trees 提前抛异常之前先落存，使「全部链接失败」的执行也能带上失效链接明细
         setattr(task, "_runtime_invalid_links", newly_invalid_links)
@@ -406,6 +442,20 @@ class TaskExecutor:
         if not trees:
             log.set_stage(last_stage or "execute_drama")
             raise last_exc if last_exc is not None else RuntimeError("没有可用的分享链接")
+
+        if bool(task_data.get("tmdb_today_episode_filter")) and transfer_total == 0:
+            log.set_stage("plan_transfer")
+            log.section("自动更新结果")
+            if not (task_data.get("tmdb_today_episodes") or []):
+                reason = "TMDB 未返回当天更新集数；本轮跳过，等待下一个两小时调度点重查"
+            elif today_episode_source_matches <= 0:
+                reason = "分享链接尚未包含 TMDB 当天更新集；本轮跳过，等待下一个两小时调度点重查"
+            elif today_episode_existing >= today_episode_source_matches:
+                reason = "TMDB 当天更新集的重命名目标已存在（忽略扩展名）；本轮跳过重复转存"
+            else:
+                reason = "本轮没有可转存的 TMDB 当天更新集；本轮跳过，等待下一个两小时调度点重查"
+            log.line(f"跳过: {reason}")
+            raise SkipTask(reason)
 
         if total > 1:
             log.set_stage("execute_drama")
@@ -566,7 +616,7 @@ class TaskExecutor:
         log.section("程序开始")
         log.line(f"执行时间: {log.started_at.strftime('%Y-%m-%d %H:%M:%S')}")
         log.line(f"任务名称: {task.taskname}")
-        log.line(f"分享链接: {task.shareurl}")
+        log.line("分享链接: 已配置（访问信息已隐藏）")
         log.line(f"保存路径: {task.savepath}")
         log.line("")
 
@@ -608,25 +658,65 @@ class TaskExecutor:
         if str(getattr(task, "task_type", "") or "") == "drama":
             extra = task_data.get("extra") or {}
             runweek_mode = str(extra.get("runweek_mode") or "manual").strip().lower()
+            requested_transfer_scope = str(extra.get("transfer_scope") or "").strip().lower()
+            if requested_transfer_scope not in {"today", "all"}:
+                requested_transfer_scope = ""
+            transfer_scope_explicit = bool(requested_transfer_scope)
+            today_episode_filter = (
+                requested_transfer_scope == "today"
+                if transfer_scope_explicit
+                else runweek_mode == "auto"
+            )
+            task_data["tmdb_transfer_scope"] = requested_transfer_scope or None
+            task_data["tmdb_transfer_scope_explicit"] = transfer_scope_explicit
+            task_data["tmdb_today_episode_filter"] = today_episode_filter
             tmdb_id = int(task_data.get("tmdb_id") or 0)
             tmdb_media_type = str(task_data.get("tmdb_media_type") or "").strip().lower()
             task_data["tmdb_configured"] = False
             task_data["tmdb_update_weekdays"] = []
             task_data["tmdb_episode_weekdays"] = []
-            if runweek_mode == "auto" and tmdb_id > 0 and tmdb_media_type == "tv":
+            tmdb_today = datetime.now(ZoneInfo("Asia/Shanghai")).date() if today_episode_filter else None
+            if today_episode_filter:
+                task_data["tmdb_today_episode_date"] = tmdb_today.isoformat()
+                task_data["tmdb_today_episodes"] = []
+            if (runweek_mode == "auto" or today_episode_filter) and tmdb_id > 0 and tmdb_media_type == "tv":
                 try:
                     from app.services.tmdb_cache import get_tmdb_detail_cached
 
-                    configured, _detail, update_weekdays, episode_weekdays, _row = self._read_with_session(
-                        lambda db: get_tmdb_detail_cached(db, media_type="tv", tmdb_id=tmdb_id)
+                    configured, detail, update_weekdays, episode_weekdays, _row = self._write_with_session(
+                        lambda db: get_tmdb_detail_cached(db, media_type="tv", tmdb_id=tmdb_id, force_refresh=True)
                     )
                     task_data["tmdb_configured"] = bool(configured)
                     task_data["tmdb_update_weekdays"] = update_weekdays or []
                     task_data["tmdb_episode_weekdays"] = episode_weekdays or []
+                    if today_episode_filter and tmdb_today is not None:
+                        task_data["tmdb_today_episodes"] = _tmdb_episodes_airing_on(detail, tmdb_today)
+                    task_data["_tmdb_run_detail"] = detail if isinstance(detail, dict) else None
                 except Exception:
                     task_data["tmdb_configured"] = False
                     task_data["tmdb_update_weekdays"] = []
                     task_data["tmdb_episode_weekdays"] = []
+                    if today_episode_filter:
+                        task_data["tmdb_today_episodes"] = []
+
+            if transfer_scope_explicit:
+                label = "只转 TMDB 当天更新集" if requested_transfer_scope == "today" else "转存全部未转存的集"
+                log.line(f"转存范围: {label}")
+            elif runweek_mode == "auto":
+                log.line("转存范围: 沿用旧任务自动模式（只转 TMDB 当天更新集）")
+            else:
+                log.line("转存范围: 沿用旧任务手动筛选行为")
+
+            if task_data.get("tmdb_today_episode_filter"):
+                today_episodes = task_data.get("tmdb_today_episodes") or []
+                if today_episodes:
+                    labels = ", ".join(f"S{season:02d}E{episode:02d}" for season, episode in today_episodes)
+                    filter_label = "自动更新集数筛选" if runweek_mode == "auto" else "转存范围集数筛选"
+                    log.line(f"{filter_label}: 中国日期 {task_data['tmdb_today_episode_date']}，仅允许 {labels}")
+                else:
+                    log.line(
+                        f"转存范围集数筛选: 中国日期 {task_data['tmdb_today_episode_date']}，TMDB 未返回当天集数；本轮不会转存其他集"
+                    )
 
             # 前置调度检查：不满足调度条件时直接跳过，不再初始化账号/插件/适配器
             log.set_stage("validate_schedule")
@@ -663,29 +753,37 @@ class TaskExecutor:
                 return execution
             task_data["schedule_prechecked"] = True
 
-        if not bool(task_data.get("disable_guessit_tmdb_fallback_rename")):
+        if not bool(task_data.get("disable_guessit_tmdb_fallback_rename")) or str(task_data.get("tmdb_media_type") or "").lower() == "tv":
             tmdb_id = int(task_data.get("tmdb_id") or 0)
             tmdb_media_type = str(task_data.get("tmdb_media_type") or "").strip().lower()
-            if tmdb_id > 0 and tmdb_media_type in {"movie", "tv"}:
+            cached_run_detail = task_data.get("_tmdb_run_detail")
+            if isinstance(cached_run_detail, dict):
+                configured, detail = True, cached_run_detail
+            elif tmdb_id > 0 and tmdb_media_type in {"movie", "tv"}:
                 try:
                     from app.services.tmdb_cache import get_tmdb_detail_cached
 
                     configured, detail, _weekdays, _episode_weekdays, _row = self._read_with_session(
                         lambda db: get_tmdb_detail_cached(db, media_type=tmdb_media_type, tmdb_id=tmdb_id)
                     )
-                    if configured and isinstance(detail, dict):
-                        task_data["tmdb_series_title"] = detail.get("name") if tmdb_media_type == "tv" else detail.get("title")
-                        if tmdb_media_type == "tv":
-                            raw_seasons = detail.get("seasons")
-                            task_data["tmdb_tv_seasons"] = raw_seasons if isinstance(raw_seasons, list) else None
-                        if tmdb_media_type == "movie":
-                            rd = str(detail.get("release_date") or "").strip()
-                            if len(rd) >= 4 and rd[:4].isdigit():
-                                task_data["tmdb_year"] = int(rd[:4])
-                    else:
-                        task_data["tmdb_series_title"] = None
                 except Exception:
                     task_data["tmdb_series_title"] = None
+                    configured, detail = False, None
+            else:
+                configured, detail = False, None
+
+            if configured and isinstance(detail, dict):
+                task_data["tmdb_series_title"] = detail.get("name") if tmdb_media_type == "tv" else detail.get("title")
+                if tmdb_media_type == "tv":
+                    raw_seasons = detail.get("seasons")
+                    task_data["tmdb_tv_seasons"] = raw_seasons if isinstance(raw_seasons, list) else None
+                    first_air_date = str(detail.get("first_air_date") or "").strip()
+                    if len(first_air_date) >= 4 and first_air_date[:4].isdigit():
+                        task_data["tmdb_year"] = int(first_air_date[:4])
+                if tmdb_media_type == "movie":
+                    rd = str(detail.get("release_date") or "").strip()
+                    if len(rd) >= 4 and rd[:4].isdigit():
+                        task_data["tmdb_year"] = int(rd[:4])
             else:
                 task_data["tmdb_series_title"] = None
         if init_account_for_task:

@@ -2942,6 +2942,21 @@ class Cloud139Adapter(BaseCloudDriveAdapter):
         except Exception as exc:
             return {"code": 1, "message": str(exc), "data": {}}
 
+    def move_files(self, fids: List[str], to_pdir_fid: str) -> Dict:
+        """Move existing files/folders to another directory for safe legacy-folder merging."""
+        file_ids = [str(fid).strip() for fid in (fids or []) if str(fid).strip()]
+        if not file_ids:
+            return {"code": 0, "message": "success", "data": {}}
+        try:
+            data = self._personal_kd_post(
+                "/hcy/file/move",
+                {"fileIds": file_ids, "parentFileId": str(to_pdir_fid or "/")},
+                str(to_pdir_fid or "/"),
+            )
+            return {"code": 0, "message": "success", "data": data or {}}
+        except Exception as exc:
+            return {"code": 1, "message": str(exc), "data": {}}
+
     def delete(self, filelist: List[str]) -> Dict:
         try:
             if not filelist:
@@ -3012,6 +3027,8 @@ class Cloud139Adapter(BaseCloudDriveAdapter):
                     co_path_list.append(path)
             need_password = bool(passwd)
             target_catalog_id = "/" if str(to_pdir_fid or "") in ("", "0", "/", "root") else str(to_pdir_fid)
+            # 必须在发起转存前快照，否则已到达的新文件会被当作旧文件排除。
+            before_items = self.snapshot_dest_dir_items(target_catalog_id, max_items=1000) if file_names else {}
             data = self._share_kd_post(
                 "/yun-share/richlifeApp/devapp/IBatchOprTask/createOuterLinkBatchOprTask",
                 {
@@ -3033,10 +3050,6 @@ class Cloud139Adapter(BaseCloudDriveAdapter):
             )
             task_id = str((data or {}).get("taskID") or (data or {}).get("taskId") or "")
 
-            before_items: dict[str, str] = {}
-            if file_names:
-                before_items = self.snapshot_dest_dir_items(target_catalog_id, max_items=1000)
-
             aligned_fids = self.align_saved_fids_from_dir(
                 target_catalog_id,
                 file_names,
@@ -3047,6 +3060,8 @@ class Cloud139Adapter(BaseCloudDriveAdapter):
                 accept_partial_best=True,
             )
 
+            if file_names and sum(bool(fid) for fid in aligned_fids) != len(file_names):
+                raise RuntimeError("转存结果等待超时：目标目录文件未全部确认")
             return {
                 "code": 0,
                 "message": "success",

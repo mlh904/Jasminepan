@@ -120,6 +120,7 @@ def evaluate_drama_schedule_skip_reason(task_data: dict[str, Any], *, line: Call
         _emit("运行一次: 忽略按星期运行限制")
         return None
     if runweek_mode == "auto":
+        tmdb_now = datetime.now(ZoneInfo("Asia/Shanghai"))
         tmdb_id = int(task_data.get("tmdb_id") or 0)
         tmdb_media_type = str(task_data.get("tmdb_media_type") or "").strip().lower()
         if tmdb_id <= 0 or tmdb_media_type != "tv":
@@ -128,6 +129,17 @@ def evaluate_drama_schedule_skip_reason(task_data: dict[str, Any], *, line: Call
         if not bool(task_data.get("tmdb_configured")):
             _emit("跳过: TMDB 未配置，无法自动识别运行星期")
             return "TMDB 未配置"
+        today = tmdb_now.date().isoformat()
+        requested_transfer_scope = str(extra.get("transfer_scope") or "").strip().lower()
+        if requested_transfer_scope == "all":
+            _emit("自动更新转存范围: 全部未转存的集")
+        else:
+            today_episodes = task_data.get("tmdb_today_episodes") or []
+            if today_episodes:
+                labels = ", ".join(f"S{int(season):02d}E{int(episode):02d}" for season, episode in today_episodes)
+                _emit(f"自动更新仅检查 TMDB 中国日期 {today} 的更新集: {labels}")
+            else:
+                _emit(f"自动更新仅检查 TMDB 中国日期 {today} 的更新集: 暂无可用集数")
         days = task_data.get("tmdb_episode_weekdays") or task_data.get("tmdb_update_weekdays") or []
         try:
             week = set(int(x) for x in (days or []))
@@ -137,8 +149,8 @@ def evaluate_drama_schedule_skip_reason(task_data: dict[str, Any], *, line: Call
         if not week:
             _emit("跳过: 无法自动识别运行星期")
             return "无法自动识别运行星期"
-        if now.isoweekday() not in week:
-            _emit(f"跳过: 星期 {now.isoweekday()} 不在 {sorted(list(week))}")
+        if tmdb_now.isoweekday() not in week:
+            _emit(f"跳过: 星期 {tmdb_now.isoweekday()} 不在 {sorted(list(week))}")
             return "不在允许运行的星期范围内"
         return None
     if not runweek:
@@ -248,7 +260,13 @@ class DramaTaskExecutor:
         self.transfer_count = 0
         self.changed_relative_dirs: set[str] = set()
         self.saved_history_entries: list[dict[str, str | None]] = []
+        self.today_episode_source_matches = 0
+        self.today_episode_existing = 0
         self._subdir_sync_failures = 0
+        # 迁移未完成时保留旧目录 fid，用于规划阶段的跨目录去重扫描。
+        self._legacy_dest_root_fids: list[str] = []
+        self._legacy_named_savepath = ""
+        self._named_parent_savepath = ""
         self.history_name_set = self._build_history_name_set(self._load_transfer_history())
 
     def _set_stage(self, stage: str | None) -> None:
@@ -482,6 +500,191 @@ class DramaTaskExecutor:
                 result[name] = fid
         return result
 
+    def _list_dest_items(self, dest_fid: str) -> list[dict[str, Any]]:
+        listing = self._ls_dir(dest_fid)
+        return (((listing or {}).get("data") or {}).get("list")) or []
+
+    def _collect_dest_files(self, dest_fid: str, *, _seen: set[str] | None = None) -> list[dict[str, Any]]:
+        """递归读取目标剧名目录中的文件，迁移尚未完成时用于全路径去重。"""
+        current = str(dest_fid or "").strip()
+        if not current:
+            return []
+        seen = _seen if _seen is not None else set()
+        if current in seen:
+            return []
+        seen.add(current)
+        result: list[dict[str, Any]] = []
+        try:
+            items = self._list_dest_items(current)
+        except Exception as exc:
+            self._line(f"INFO: 扫描旧剧名目录失败，继续主流程 err={str(exc).strip() or type(exc).__name__}")
+            return result
+        for raw in items:
+            if _is_dir(raw):
+                result.extend(self._collect_dest_files(_get_fid(raw), _seen=seen))
+            elif _get_name(raw):
+                result.append(raw)
+        return result
+
+    def _adapter_can_move_files(self) -> bool:
+        method = getattr(type(self.adapter), "move_files", None)
+        return callable(method) and getattr(method, "__module__", "") != "app.extensions.adapters.base_adapter"
+
+    def _move_dest_items(self, fids: list[str], to_pdir_fid: str) -> bool:
+        valid = [str(fid or "").strip() for fid in fids if str(fid or "").strip()]
+        if not valid or not self._adapter_can_move_files():
+            return False
+        try:
+            result = self._retry(
+                action="move",
+                fn=lambda: self.adapter.move_files(valid, str(to_pdir_fid)),
+                validate=lambda r: _validate_code_status("move", r),
+            )
+            return isinstance(result, dict) and result.get("code") in (None, 0, "0")
+        except Exception as exc:
+            self._line(f"FAIL: 目录迁移移动失败 count={len(valid)} err={str(exc).strip() or type(exc).__name__}")
+            return False
+
+    def _migrate_legacy_children(self, old_fid: str, new_fid: str, *, relative: str = "") -> None:
+        """把旧剧名目录内容合并到新目录；冲突文件保留在旧目录。"""
+        old_items = self._list_dest_items(old_fid)
+        new_items = self._list_dest_items(new_fid)
+        new_dirs = {_get_name(item): _get_fid(item) for item in new_items if _is_dir(item) and _get_name(item) and _get_fid(item)}
+        new_files = {
+            _normalize_name(_get_name(item), True): _get_fid(item)
+            for item in new_items
+            if not _is_dir(item) and _get_name(item)
+        }
+        for raw in old_items:
+            name = _get_name(raw)
+            fid = _get_fid(raw)
+            if not name or not fid:
+                continue
+            item_relative = f"{relative}/{name}" if relative else name
+            if _is_dir(raw):
+                target_dir = new_dirs.get(name)
+                if target_dir:
+                    try:
+                        self._migrate_legacy_children(fid, target_dir, relative=item_relative)
+                        self._cleanup_empty_legacy_dir(fid, item_relative)
+                    except Exception as exc:
+                        self._line(f"FAIL: 迁移目录失败 {item_relative} err={str(exc).strip() or type(exc).__name__}")
+                    continue
+                if self._move_dest_items([fid], new_fid):
+                    self._line(f"目录迁移: 移入 {item_relative}")
+                else:
+                    self._line(f"FAIL: 目录迁移失败，保留旧目录 {item_relative}")
+                continue
+            normalized = _normalize_name(name, True)
+            if normalized in new_files:
+                self._line(f"目录迁移冲突: 保留新目录文件，旧文件不覆盖 {item_relative}")
+                continue
+            if self._move_dest_items([fid], new_fid):
+                self._line(f"目录迁移: 移入 {item_relative}")
+                new_files[normalized] = fid
+            else:
+                self._line(f"FAIL: 文件迁移失败，保留旧文件 {item_relative}")
+
+    def _cleanup_empty_legacy_dir(self, fid: str, name: str) -> bool:
+        try:
+            if self._list_dest_items(fid):
+                self._line(f"目录迁移: 旧目录仍有内容，暂不清理 {name}")
+                return False
+            result = self._retry(
+                action="delete_empty_dir",
+                fn=lambda: self.adapter.delete([str(fid)]),
+                validate=lambda r: _validate_code_status("delete_empty_dir", r),
+            )
+            ok = not isinstance(result, dict) or result.get("code") in (None, 0, "0")
+            self._line(f"目录迁移: {'已清理' if ok else '清理失败'}旧空目录 {name}")
+            return ok
+        except Exception as exc:
+            self._line(f"FAIL: 清理旧空目录失败 {name} err={str(exc).strip() or type(exc).__name__}")
+            return False
+
+    def _tmdb_folder_name(self, title: str) -> str:
+        """返回带 TMDB 元数据的目录名；信息不完整时保持旧的纯剧名。"""
+        tmdb_id = self.task_data.get("tmdb_id")
+        try:
+            tmdb_id_int = int(tmdb_id)
+        except (TypeError, ValueError):
+            tmdb_id_int = 0
+        year = self.task_data.get("tmdb_year")
+        try:
+            year_int = int(year)
+        except (TypeError, ValueError):
+            year_int = 0
+        if not year_int:
+            detail = self.task_data.get("_tmdb_run_detail")
+            if isinstance(detail, dict):
+                raw_date = str(detail.get("first_air_date") or detail.get("release_date") or "").strip()
+                if len(raw_date) >= 4 and raw_date[:4].isdigit():
+                    year_int = int(raw_date[:4])
+        if tmdb_id_int <= 0 or year_int <= 0:
+            self._line(f"剧名目录规则: 缺少 TMDB 绑定或首播年份，使用纯剧名 {title}")
+            return title
+        formatted = f"{title} ({year_int}) {{tmdb-{tmdb_id_int}}}"
+        self._line(f"剧名目录规则: {formatted}")
+        return formatted
+
+    def _prepare_named_savepath(self, configured_savepath: str) -> tuple[str, str, str]:
+        """解析剧名根目录并迁移旧目录，返回 (可用保存路径, 新目录名, 旧目录名)。"""
+        title = re.sub(r'[\\/:*?"<>|]', " ", str(self.task_data.get("taskname") or "")).strip()
+        if not title:
+            raise RuntimeError("剧名不能为空")
+        configured = str(configured_savepath or "").rstrip("/")
+        if re.fullmatch(r"Season \d+", os.path.basename(configured), re.I):
+            configured = os.path.dirname(configured)
+        preferred = self._tmdb_folder_name(title)
+        basename = os.path.basename(configured)
+        if basename in {title, preferred}:
+            parent_path = os.path.dirname(configured)
+        else:
+            parent_path = configured
+        old_path = f"{parent_path}/{title}" if parent_path else title
+        new_path = f"{parent_path}/{preferred}" if parent_path else preferred
+        self._legacy_named_savepath = old_path
+        self._named_parent_savepath = parent_path
+        if preferred == title:
+            self._legacy_dest_root_fids = []
+            return old_path, preferred, title
+
+        try:
+            parent_fid = self._ensure_dest_dir_fid(parent_path) if parent_path else "0"
+            child_map = self._list_dest_dir_map(parent_fid)
+        except Exception as exc:
+            self._line(f"FAIL: 目录迁移检查失败，尝试创建新目录后继续 err={str(exc).strip() or type(exc).__name__}")
+            self._legacy_dest_root_fids = []
+            return new_path, preferred, title
+        old_fid = child_map.get(title)
+        new_fid = child_map.get(preferred)
+        self._legacy_dest_root_fids = []
+        if old_fid and not new_fid:
+            self._line(f"目录迁移判断: 发现旧目录 {title}，目标新目录不存在，尝试改名")
+            if self._rename_one(fid=old_fid, origin=title, target=preferred):
+                new_fid = old_fid
+                self._line(f"目录迁移: 旧目录已改名为 {preferred}")
+            else:
+                self._line(f"FAIL: 旧目录改名失败，继续使用旧目录 {title}")
+                self._legacy_dest_root_fids = [str(old_fid)]
+                return old_path, preferred, title
+        elif old_fid and new_fid and str(old_fid) != str(new_fid):
+            self._line(f"目录迁移判断: 新旧目录同时存在，合并旧目录 {title} -> {preferred}")
+            try:
+                self._migrate_legacy_children(str(old_fid), str(new_fid))
+                self._cleanup_empty_legacy_dir(str(old_fid), title)
+            except Exception as exc:
+                self._line(f"FAIL: 新旧目录合并失败，继续使用新目录 err={str(exc).strip() or type(exc).__name__}")
+            try:
+                if self._list_dest_items(str(old_fid)):
+                    self._legacy_dest_root_fids = [str(old_fid)]
+            except Exception:
+                self._legacy_dest_root_fids = [str(old_fid)]
+        elif not new_fid:
+            self._line(f"目录迁移判断: 未发现旧目录，将创建新目录 {preferred}")
+        self.task_data["savepath"] = new_path
+        return new_path, preferred, title
+
     def _save_items(self, *, pwd_id: str, stoken: str, to_pdir_fid: str, items: list[dict[str, Any]]) -> None:
         plan: list[DramaPlanItem] = []
         all_dirs = True
@@ -633,6 +836,8 @@ class DramaTaskExecutor:
             batch_names = file_names[idx : idx + 100]
             idx += 100
 
+            self._line(f"提交转存批次: {len(batch_fids)} 项，等待目标目录确认")
+            save_started = time.monotonic()
             save_ret = self._call_save_file(
                 fid_list=batch_fids,
                 fid_token_list=batch_tokens,
@@ -645,6 +850,7 @@ class DramaTaskExecutor:
                 err_msg = str(save_ret.get("message") or "转存失败")
                 break
 
+            self._line(f"转存接口返回: 耗时 {time.monotonic() - save_started:.1f}s")
             qret = None
             job_id = (
                 (save_ret.get("data") or {}).get("task_id")
@@ -653,8 +859,8 @@ class DramaTaskExecutor:
                 or save_ret.get("taskId")
                 or ""
             ).strip()
-            if job_id:
-                self._line(f"转存任务 id: {job_id}")
+            if job_id and not (save_ret.get("data") or {}).get("_sync"):
+                self._line("等待异步转存任务完成")
                 qret = self._query_task(str(job_id))
                 status = ((qret.get("data") or {}).get("status"))
                 if status not in (2, "2", None):
@@ -671,7 +877,7 @@ class DramaTaskExecutor:
                     source = recovered_source
                     matched_saved = recovered_matched
                 if recovered_matched <= matched_saved:
-                    target_names = [str(getattr(item, "target_name", "") or "").strip() for item in batch]
+                    target_names = [str(getattr(item, "target_name", "") or "").strip() for item in plan[idx - 100 : idx]]
                     if target_names and target_names != batch_names:
                         recovered2, recovered2_source = self._recover_saved_fids_from_dir(dest_fid=actual_save_fid, file_names=target_names)
                         recovered2_matched = sum(1 for fid in recovered2 if str(fid or "").strip())
@@ -807,8 +1013,10 @@ class DramaTaskExecutor:
                 self._line(f"跳过: 无扩展名文件 {name}")
                 continue
             if self._is_history_transferred(origin_name=name, target_name=name):
-                self._line(f"跳过: 历史已转存 origin={name} target={name}")
-                continue
+                if _normalize_name(name, ignore_extension) in dest_file_names:
+                    self._line(f"跳过: 历史已转存 origin={name} target={name}")
+                    continue
+                self._line(f"历史已转存但目标目录未找到 {name}，重新转存")
             self._mark_changed_dir(dest_relative_path)
             if not self._save_items_tolerant(
                 pwd_id=pwd_id, stoken=stoken, to_pdir_fid=dest_dir_fid, items=[raw],
@@ -848,6 +1056,33 @@ class DramaTaskExecutor:
             result.append(raw)
         return result
 
+    def _uses_tv_episode_rule(self) -> bool:
+        mr = MagicRename(magic_regex=self.task_data.get("magic_regex"))
+        pattern = str(self.task_data.get("pattern") or "")
+        replace = str(self.task_data.get("replace") or "")
+        rule = mr.magic_regex["$TV_REGEX"]
+        return pattern == "$TV_REGEX" or (pattern == rule["pattern"] and replace == rule["replace"])
+
+    def _selected_resource_season(self) -> int | None:
+        value = self.task_data.get("resource_season")
+        if value is None:
+            value = (self.task_data.get("extra") or {}).get("resource_season")
+        try:
+            season = int(value)
+        except (TypeError, ValueError):
+            return None
+        return season if 1 <= season <= 10 else None
+
+    def _effective_ignore_extension(self) -> bool:
+        extra = self.task_data.get("extra") or {}
+        transfer_scope = str(
+            self.task_data.get("tmdb_transfer_scope") or extra.get("transfer_scope") or ""
+        ).strip().lower()
+        explicit_scope = bool(self.task_data.get("tmdb_transfer_scope_explicit")) or transfer_scope in {"today", "all"}
+        return bool(self.task_data.get("ignore_extension")) or bool(
+            self.task_data.get("tmdb_today_episode_filter")
+        ) or explicit_scope
+
     def _plan_transfer(self, *, share_files: list[dict[str, Any]], dest_file_list: list[dict[str, Any]]) -> list[DramaPlanItem]:
         taskname = str(self.task_data.get("taskname") or "")
         pattern = str(self.task_data.get("pattern") or "")
@@ -871,6 +1106,14 @@ class DramaTaskExecutor:
         tmdb_tv_seasons = self.task_data.get("tmdb_tv_seasons") if isinstance(self.task_data.get("tmdb_tv_seasons"), list) else None
         tmdb_year = int(self.task_data.get("tmdb_year")) if isinstance(self.task_data.get("tmdb_year"), int) else None
         tmdb_media_type = str(self.task_data.get("tmdb_media_type") or "").strip().lower()
+        resource_season = self._selected_resource_season()
+        today_episode_filter = bool(self.task_data.get("tmdb_today_episode_filter"))
+        effective_ignore_extension = self._effective_ignore_extension()
+        today_episodes = {
+            (int(item[0]), int(item[1]))
+            for item in (self.task_data.get("tmdb_today_episodes") or [])
+            if isinstance(item, (list, tuple)) and len(item) == 2
+        }
 
         def _to_ts(v):
             try:
@@ -920,10 +1163,63 @@ class DramaTaskExecutor:
             search_re = compiled_subdir if (compiled_subdir and _is_dir(raw)) else compiled_search
             if search_re and not search_re.search(origin_name):
                 continue
+            season_number = episode_number = None
+            if today_episode_filter or resource_season is not None:
+                from app.extensions.runtime.guessit_fallback import guessit_episode_numbers
+
+                season_number, episode_number = guessit_episode_numbers(
+                    origin_name,
+                    tv_seasons=tmdb_tv_seasons,
+                    season_override=resource_season,
+                )
+                if resource_season is not None and season_number is not None and int(season_number) != resource_season:
+                    self._line(
+                        f"季号冲突: 链接选择第 {resource_season} 季，但文件名明确识别为 S{int(season_number):02d}；保留文件季号 {origin_name}"
+                    )
+                elif resource_season is not None and season_number is not None and episode_number is not None:
+                    self._line(
+                        f"季号映射: 文件按所选第 {resource_season} 季识别为 S{int(season_number):02d}E{int(episode_number):02d}"
+                    )
+                if today_episode_filter:
+                    if season_number is None or episode_number is None:
+                        self._line(f"排除: 无法识别季集号，不属于可确认的 TMDB 当天更新集 {origin_name}")
+                        continue
+                    episode_key = (int(season_number), int(episode_number))
+                    if episode_key not in today_episodes:
+                        self._line(
+                            f"排除: 非 TMDB 当天更新集 S{episode_key[0]:02d}E{episode_key[1]:02d} {origin_name}"
+                        )
+                        continue
+                    self.today_episode_source_matches += 1
             file_name_re = origin_name
             if not _is_dir(raw):
-                if filter_only_mode:
+                if resource_season is not None:
+                    from app.extensions.runtime.guessit_fallback import guessit_episode_target
+
+                    file_name_re = guessit_episode_target(
+                        origin_name,
+                        series_title=tmdb_series_title or taskname,
+                        tv_seasons=tmdb_tv_seasons,
+                        season_override=resource_season,
+                        rename_template="S{season}E{episode}{ext}",
+                    )
+                    if not file_name_re:
+                        self._line(f"跳过: 按所选第 {resource_season} 季无法识别季集号 {origin_name}")
+                        continue
+                elif filter_only_mode:
                     file_name_re = origin_name
+                elif self._uses_tv_episode_rule() and tmdb_media_type == "tv":
+                    from app.extensions.runtime.guessit_fallback import guessit_episode_target
+
+                    if not tmdb_tv_seasons:
+                        raise RuntimeError("TMDB 季信息不可用，无法确定剧集季号")
+                    file_name_re = guessit_episode_target(
+                        origin_name, series_title=tmdb_series_title or taskname,
+                        tv_seasons=tmdb_tv_seasons, rename_template="S{season}E{episode}{ext}",
+                    )
+                    if not file_name_re:
+                        self._line(f"跳过: 无法确定季集号 {origin_name}")
+                        continue
                 elif (not disable_guessit_fallback) and (not pattern.strip()) and (not replace.strip()) and bool(tmdb_series_title):
                     if not _is_video_name(origin_name):
                         self._line(f"跳过: guessit 兜底仅处理视频文件 {origin_name}")
@@ -946,10 +1242,20 @@ class DramaTaskExecutor:
                         file_name_re = mr.sub(pattern, replace, origin_name)
                 else:
                     file_name_re = mr.sub(pattern, replace, origin_name)
-            if self._is_history_transferred(origin_name=origin_name, target_name=file_name_re):
+            _hist_hit = self._is_history_transferred(origin_name=origin_name, target_name=file_name_re)
+            _dest_exists = mr.is_exists(file_name_re, dest_filename_list, effective_ignore_extension and not _is_dir(raw))
+            if _hist_hit and _dest_exists:
                 self._line(f"跳过: 历史已转存 origin={origin_name} target={file_name_re}")
+                if today_episode_filter:
+                    self.today_episode_existing += 1
                 continue
-            if mr.is_exists(file_name_re, dest_filename_list, ignore_extension and not _is_dir(raw)):
+            if _hist_hit and not _dest_exists:
+                self._line(f"历史已转存但目标目录未找到 {file_name_re}，重新转存")
+            if mr.is_exists(file_name_re, dest_filename_list, effective_ignore_extension and not _is_dir(raw)):
+                suffix = "（忽略扩展名）" if effective_ignore_extension else ""
+                self._line(f"跳过: 目标目录已有同名文件{suffix} {file_name_re}")
+                if today_episode_filter:
+                    self.today_episode_existing += 1
                 continue
             candidates.append(
                 {
@@ -974,7 +1280,7 @@ class DramaTaskExecutor:
             target = str(f.get("file_name_re") or "")
             if not target:
                 continue
-            key = os.path.splitext(target)[0] if ignore_extension else target
+            key = os.path.splitext(target)[0] if effective_ignore_extension else target
             sz = _to_size(f.get("size"))
             ts = _to_ts(f.get("updated_at"))
             score = (float(sz) if sz is not None else float("-inf"), ts if ts is not None else float("-inf"))
@@ -1148,10 +1454,51 @@ class DramaTaskExecutor:
         pdir_fid = str(extracted_pdir_fid or "")
 
         savepath = str(self.task_data.get("savepath") or "").rstrip("/")
+        resource_season = self._selected_resource_season()
+        tmdb_media_type = str(self.task_data.get("tmdb_media_type") or "").strip().lower()
+        try:
+            tmdb_id = int(self.task_data.get("tmdb_id") or 0)
+        except (TypeError, ValueError):
+            tmdb_id = 0
+        tv_layout = (
+            (self._uses_tv_episode_rule() and tmdb_media_type == "tv")
+            or resource_season is not None
+        )
+        named_tv_root = tmdb_media_type == "tv" and tmdb_id > 0
+        if tv_layout or named_tv_root:
+            savepath, preferred_title, legacy_title = self._prepare_named_savepath(savepath)
+            self._line(f"剧名目录: {preferred_title}（旧目录名: {legacy_title}）")
         self._set_stage("ensure_dest_dir")
         self._section("准备保存目录")
         self._line(f"保存路径: {savepath}")
-        dest_root_fid = self._ensure_dest_dir_fid(savepath)
+        try:
+            dest_root_fid = self._ensure_dest_dir_fid(savepath)
+        except Exception as exc:
+            if not (tv_layout or named_tv_root):
+                raise
+            self._line(f"FAIL: 新剧名目录准备失败，尝试使用已有目录继续 err={str(exc).strip() or type(exc).__name__}")
+            fallback_fid = None
+            fallback_path = self._legacy_named_savepath
+            if fallback_path and fallback_path != savepath:
+                try:
+                    fallback_fid = self._try_get_dir_fid(fallback_path)
+                except Exception:
+                    fallback_fid = None
+            if fallback_fid:
+                savepath = fallback_path
+                self._line(f"目录回退: 使用已有旧剧名目录 {savepath}")
+            else:
+                fallback_path = self._named_parent_savepath
+                try:
+                    fallback_fid = self._try_get_dir_fid(fallback_path) if fallback_path else "0"
+                except Exception:
+                    fallback_fid = None
+                if not fallback_fid:
+                    raise
+                savepath = fallback_path
+                self._line(f"目录回退: 未找到可用剧名目录，使用已存在父目录 {savepath}")
+            self.task_data["savepath"] = savepath
+            dest_root_fid = str(fallback_fid)
         self._line(f"目标目录 fid: {dest_root_fid}")
         try:
             normalized_savepath = re.sub(r"/{2,}", "/", f"/{savepath}")
@@ -1165,6 +1512,9 @@ class DramaTaskExecutor:
         ignore_extension = bool(self.task_data.get("ignore_extension"))
         dest_listing = self._ls_dir(dest_root_fid)
         dest_file_list = (((dest_listing or {}).get("data") or {}).get("list")) or []
+        # 新旧目录同时存在且迁移未完成时，规划阶段也要把旧目录中的文件视为已存在。
+        for legacy_fid in self._legacy_dest_root_fids:
+            dest_file_list.extend(self._collect_dest_files(legacy_fid))
         dest_dir_map = {}
         dest_names = set()
         for raw in dest_file_list:
@@ -1196,16 +1546,70 @@ class DramaTaskExecutor:
         self._section("生成转存计划")
         plan = self._plan_transfer(share_files=self._iter_files(root_files), dest_file_list=dest_file_list)
         self._line(f"待转存文件数: {len(plan)}")
-        if plan:
+        today_episode_filter = bool(self.task_data.get("tmdb_today_episode_filter"))
+        effective_ignore_extension = self._effective_ignore_extension()
+        today_episodes = {
+            (int(item[0]), int(item[1]))
+            for item in (self.task_data.get("tmdb_today_episodes") or [])
+            if isinstance(item, (list, tuple)) and len(item) == 2
+        }
+        if today_episode_filter:
+            unexpected_plan_items: list[str] = []
+            for item in plan:
+                match = re.match(r"^S(\d+)E(\d+)\.", str(item.target_name or ""), re.IGNORECASE)
+                if not match or (int(match.group(1)), int(match.group(2))) not in today_episodes:
+                    unexpected_plan_items.append(str(item.target_name or item.origin_name or "未知文件"))
+            if unexpected_plan_items:
+                self._line(
+                    "安全中止: 自动更新计划包含非 TMDB 中国日期当天集或无法识别的目标；未执行任何转存: "
+                    + ", ".join(unexpected_plan_items)
+                )
+                raise RuntimeError("自动更新计划包含非当天集，已在转存前中止")
+        grouped_plans: dict[str, list[DramaPlanItem]] = {}
+        for item in plan:
+            season_match = re.match(r"S(\d+)E\d+\.", item.target_name) if tv_layout else None
+            relative_dir = f"Season {int(season_match.group(1))}" if season_match else ""
+            grouped_plans.setdefault(relative_dir, []).append(item)
+        for relative_dir, plan in grouped_plans.items():
+            batch_dest_fid = dest_root_fid
+            if relative_dir:
+                batch_dest_fid = self._ensure_dest_dir_fid(f"{savepath}/{relative_dir}")
+                existing = ((self._ls_dir(batch_dest_fid).get("data") or {}).get("list") or [])
+                existing_names = [_get_name(raw) for raw in existing if not _is_dir(raw)]
+                for legacy_root_fid in self._legacy_dest_root_fids:
+                    legacy_dir_fid = str(legacy_root_fid)
+                    for segment in relative_dir.split("/"):
+                        legacy_dir_fid = self._list_dest_dir_map(legacy_dir_fid).get(segment) or ""
+                        if not legacy_dir_fid:
+                            break
+                    if legacy_dir_fid:
+                        existing_names.extend(
+                            _get_name(raw)
+                            for raw in self._list_dest_items(legacy_dir_fid)
+                            if not _is_dir(raw)
+                        )
+                mr = MagicRename()
+                filtered_plan = []
+                for item in plan:
+                    if mr.is_exists(item.target_name, existing_names, effective_ignore_extension):
+                        self._line(f"跳过: 目标目录已有同名文件（忽略扩展名） {relative_dir}/{item.target_name}")
+                        if today_episode_filter:
+                            self.today_episode_existing += 1
+                        continue
+                    filtered_plan.append(item)
+                plan = filtered_plan
+                self._line(f"分季目标目录: {savepath}/{relative_dir}，待转存 {len(plan)} 项")
+            if not plan:
+                continue
             self._line_file_details([(item.origin_name, item.target_name) for item in plan])
-            self._mark_changed_dir("")
+            self._mark_changed_dir(relative_dir)
             self._set_stage("save_file")
             self._section("执行转存")
-            saved_fids = self._save_with_saved_fids(pwd_id=str(pwd_id), stoken=str(stoken), dest_root_fid=dest_root_fid, plan=plan)
+            saved_fids = self._save_with_saved_fids(pwd_id=str(pwd_id), stoken=str(stoken), dest_root_fid=batch_dest_fid, plan=plan)
             self._remember_saved_history(saved_fids=saved_fids, plan=plan)
             self._set_stage("rename")
             self._section("重命名")
-            self._rename_by_fids(saved_fids=saved_fids, plan=plan, dest_root_fid=dest_root_fid)
+            self._rename_by_fids(saved_fids=saved_fids, plan=plan, dest_root_fid=batch_dest_fid)
             limit = min(len(plan), len(saved_fids))
             for i in range(limit):
                 item = plan[i]
@@ -1216,9 +1620,11 @@ class DramaTaskExecutor:
                     "file_name_re": item.target_name,
                     "is_dir": False,
                 }
-                tree.create_node(f"{i + 1}. {item.origin_name} -> {item.target_name}", f"item-{i + 1}", parent="root", data=data)
+                tree.create_node(f"{i + 1}. {item.origin_name} -> {item.target_name}", f"item-{relative_dir}-{i + 1}", parent="root", data=data)
 
-        if compiled_subdir:
+        if compiled_subdir and (today_episode_filter or resource_season is not None):
+            self._line("跳过子目录转存: 当前季集筛选仅处理可识别的剧集文件")
+        elif compiled_subdir:
             self._set_stage("subdir_sync")
             self._section("子目录转存")
             subdir_file_pattern = self._compile_subdir_file_pattern()
@@ -1333,5 +1739,7 @@ class DramaTaskExecutor:
                 )
         setattr(tree, "_changed_relative_dirs", sorted(self.changed_relative_dirs))
         setattr(tree, "_transferred_history_entries", list(self.saved_history_entries))
+        setattr(tree, "_today_episode_source_matches", self.today_episode_source_matches)
+        setattr(tree, "_today_episode_existing", self.today_episode_existing)
         self._set_stage("end")
         return tree

@@ -69,6 +69,9 @@ const state = reactive({
   ignore_extension: true,
   runweek_mode: 'manual' as 'auto' | 'manual',
   runweek: [] as number[],
+  resource_season: null as number | null,
+  transfer_scope: 'today' as 'today' | 'all' | 'legacy',
+  transfer_scope_explicit: true,
   enddate: '',
   enabled: true,
   auto_update_115_shareurl: true,
@@ -239,6 +242,7 @@ const weekdays = [
   { value: 6, label: '六' },
   { value: 7, label: '日' },
 ]
+const resourceSeasonOptions = Array.from({ length: 10 }, (_, index) => index + 1)
 
 // Helpers
 function formatSize(bytes: number): string {
@@ -295,11 +299,27 @@ watch(
       state.auto_update_115_shareurl = Boolean(task.extra?.auto_update_115_shareurl ?? true)
       state.update_subdir_resave_mode = String(task.extra?.update_subdir_resave_mode || 'none') as any
       const extra = task.extra || {}
+      const savedResourceSeason = Number((extra as any).resource_season)
+      state.resource_season = Number.isInteger(savedResourceSeason) && savedResourceSeason >= 1 && savedResourceSeason <= 10
+        ? savedResourceSeason
+        : null
+      const savedTransferScope = String((extra as any).transfer_scope || '').trim().toLowerCase()
+      state.transfer_scope_explicit = savedTransferScope === 'today' || savedTransferScope === 'all'
+      if (state.transfer_scope_explicit) {
+        state.transfer_scope = savedTransferScope as 'today' | 'all'
+      } else {
+        state.transfer_scope = 'legacy'
+      }
       const rw = Array.isArray((extra as any).runweek) ? (extra as any).runweek : []
       state.runweek = rw.map((x: any) => Number(x)).filter((x: number) => x >= 1 && x <= 7)
       const savedMode = String((extra as any).runweek_mode || '').trim().toLowerCase()
       if (savedMode === 'auto' || savedMode === 'manual') {
         state.runweek_mode = savedMode
+        if (savedMode === 'auto' && !state.runweek.length && task.tmdb_id && String(task.tmdb_media_type || '').toLowerCase() === 'tv') {
+          nextTick(() => {
+            applyAutoRunweekFromTmdb(Number(task.tmdb_id) || 0, 'tv').catch(() => {})
+          })
+        }
       } else if (task.tmdb_id && String(task.tmdb_media_type || '').toLowerCase() === 'tv' && !state.runweek.length) {
         // 历史任务：已关联 TMDB 剧集且未手动配置过更新日，默认自动模式
         state.runweek_mode = 'auto'
@@ -378,6 +398,9 @@ function resetForm() {
   state.ignore_extension = true
   state.runweek_mode = 'manual'
   state.runweek = []
+  state.resource_season = null
+  state.transfer_scope = 'today'
+  state.transfer_scope_explicit = true
   state.enddate = ''
   state.enabled = true
   state.auto_update_115_shareurl = true
@@ -749,7 +772,7 @@ function extractRunweekFromTmdbDetail(detail: any) {
 
 async function applyAutoRunweekFromTmdb(tmdbId: number, mediaType: 'tv' | 'movie') {
   if (mediaType !== 'tv' || tmdbId <= 0) {
-    state.runweek_mode = 'manual'
+    // no TMDB link: keep current mode, hint line shows unavailable
     state.runweek = []
     return
   }
@@ -1397,8 +1420,12 @@ function buildPayload() {
   const extra: Record<string, any> = {
     runweek_mode: state.runweek_mode,
     runweek: state.runweek_mode === 'auto' ? [] : [...state.runweek],
+    resource_season: state.resource_season,
     update_subdir_resave_mode: state.update_subdir_resave_mode,
     auto_update_115_shareurl: Boolean(state.auto_update_115_shareurl),
+  }
+  if (!isEditing.value || state.transfer_scope_explicit) {
+    extra.transfer_scope = state.transfer_scope
   }
   return {
     task_type: 'drama',
@@ -1800,6 +1827,37 @@ function getTmdbPoster(item: TMDBBrief): string {
                 </div>
               </div>
 
+              <div>
+                <label class="field-label">这是第几季的资源链接</label>
+                <select v-model.number="state.resource_season" class="field-input">
+                  <option :value="null">自动识别（默认）</option>
+                  <option v-for="season in resourceSeasonOptions" :key="season" :value="season">第 {{ season }} 季</option>
+                </select>
+                <p class="mt-1 text-xs text-[hsl(var(--muted-foreground))]">
+                  适用于文件名只有集数、没有季号的链接；文件名含明确季号时保留文件季号并在日志提示冲突。
+                </p>
+              </div>
+
+              <div>
+                <label class="field-label">转存范围</label>
+                <select v-model="state.transfer_scope" class="field-input" @change="state.transfer_scope_explicit = true">
+                  <option v-if="isEditing && !state.transfer_scope_explicit" value="legacy" disabled>沿用当前行为（未设置）</option>
+                  <option value="today">只转 TMDB 当天更新集</option>
+                  <option value="all">转存全部未转存的集</option>
+                </select>
+                <p class="mt-1 text-xs text-[hsl(var(--muted-foreground))]">
+                  <template v-if="isEditing && !state.transfer_scope_explicit">
+                    此旧任务未保存转存范围：自动模式沿用只转当天集，手动模式沿用原筛选；保存时继续保留此行为。
+                  </template>
+                  <template v-else-if="state.transfer_scope === 'today'">
+                    自动更新和运行一次都只处理 TMDB 中国日期当天集；当天集未出现在分享链接时本轮跳过。
+                  </template>
+                  <template v-else>
+                    自动更新和运行一次都处理分享中的全部未转存集，仍按重命名结果跳过已有文件。
+                  </template>
+                </p>
+              </div>
+
               <!-- 备用分享链接：主链接失效时自动切换 -->
               <div class="rounded-md border border-[hsl(var(--border))] px-3 py-2">
                 <div class="flex items-center justify-between gap-2">
@@ -2121,7 +2179,7 @@ function getTmdbPoster(item: TMDBBrief): string {
                   <option value="manual">手动</option>
                 </select>
               </div>
-        <div v-if="state.runweek_mode === 'auto'" style="font-size:12px;opacity:.75;margin-top:4px">{{ autoNextUpdateLabel }}</div>
+        <div v-if="state.runweek_mode === 'auto'" style="font-size:13px;margin-top:6px;padding:6px 8px;background:rgba(64,158,255,.12);border-radius:4px">{{ autoNextUpdateLabel }}</div>
               <div v-if="state.runweek_mode === 'manual'">
                 <label class="field-label">更新日（周几）</label>
                 <div class="flex flex-wrap gap-2">

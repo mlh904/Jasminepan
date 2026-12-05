@@ -351,10 +351,17 @@ def guessit_episode_target(
     *,
     series_title: str | None = None,
     tv_seasons: list[dict] | None = None,
+    season_override: int | None = None,
     rename_template: str | None = None,
     trace_tag: str | None = None,
 ) -> str | None:
     origin = str(file_name or "").strip()
+    try:
+        season_override = int(season_override) if season_override is not None else None
+    except (TypeError, ValueError):
+        season_override = None
+    if season_override is not None and season_override <= 0:
+        season_override = None
     _trace(trace_tag, f"start file_name={origin!r} series_title={str(series_title or '').strip()!r} tv_seasons={len(tv_seasons or [])}")
     base, ext = os.path.splitext(origin)
     if not base or not ext:
@@ -401,7 +408,10 @@ def guessit_episode_target(
         return None
     if season <= 0:
         mapped_season = None
-        if inferred_abs or guessed_is_episode:
+        if season_override is not None:
+            mapped_season = season_override
+            _trace(trace_tag, f"season missing -> selected resource season={mapped_season}")
+        elif inferred_abs or guessed_is_episode:
             latest = _pick_latest_season(tv_seasons)
             if latest and episode <= latest[1]:
                 mapped_season = latest[0]
@@ -464,6 +474,7 @@ def guessit_episode_target(
 def _guessit_episode_numbers_cached(
     sanitized_base: str,
     tv_seasons_tuple: tuple | None,
+    season_override: int | None,
 ) -> tuple[int | None, int | None]:
     """Cached implementation - tv_seasons must be tuple or None."""
     tv_seasons = (
@@ -498,7 +509,9 @@ def _guessit_episode_numbers_cached(
 
     if season <= 0:
         mapped_season = None
-        if inferred_abs or guessed_is_episode:
+        if season_override is not None:
+            mapped_season = season_override
+        elif inferred_abs or guessed_is_episode:
             latest = _pick_latest_season(tv_seasons)
             if latest and episode <= latest[1]:
                 mapped_season = latest[0]
@@ -561,6 +574,7 @@ def guessit_episode_numbers(
     file_name: str,
     *,
     tv_seasons: list[dict] | None = None,
+    season_override: int | None = None,
     trace_tag: str | None = None,
 ) -> tuple[int | None, int | None]:
     origin = str(file_name or "").strip()
@@ -585,7 +599,13 @@ def guessit_episode_numbers(
     else:
         tv_seasons_tuple = None
 
-    return _guessit_episode_numbers_cached(sanitized, tv_seasons_tuple)
+    try:
+        selected_season = int(season_override) if season_override is not None else None
+    except (TypeError, ValueError):
+        selected_season = None
+    if selected_season is not None and selected_season <= 0:
+        selected_season = None
+    return _guessit_episode_numbers_cached(sanitized, tv_seasons_tuple, selected_season)
 
 
 def guessit_title_episode_numbers(

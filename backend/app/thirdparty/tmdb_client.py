@@ -67,7 +67,7 @@ class TMDBClient:
                 pass
             return data
         except Exception as e:
-            logger.debug(f"TMDB主地址请求失败: {e}")
+            logger.debug("TMDB主地址请求失败 endpoint=%s error=%s", endpoint, type(e).__name__)
             if self.current_url == self.primary_url:
                 self.current_url = self.backup_url
                 try:
@@ -82,7 +82,7 @@ class TMDBClient:
                         pass
                     return data
                 except Exception as backup_e:
-                    logger.error(f"TMDB备用地址请求也失败: {backup_e}")
+                    logger.error("TMDB备用地址请求也失败 endpoint=%s error=%s", endpoint, type(backup_e).__name__)
                     self.current_url = self.primary_url
                     return None
             self.current_url = self.primary_url
