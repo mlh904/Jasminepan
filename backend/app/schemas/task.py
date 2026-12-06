@@ -137,6 +137,10 @@ class TaskOut(BaseModel):
     tmdb_poster_path: str | None = None
     tmdb_status: str | None = None
     tmdb_is_ended: bool | None = None
+    air_weekdays: list[int] | None = None
+    tmdb_year: int | None = None
+    tmdb_vote_average: float | None = None
+    tmdb_genres: list[str] | None = None
     drama_update_progress: DramaUpdateProgressOut | None = None
     enabled: bool
     addition: dict[str, Any] = {}

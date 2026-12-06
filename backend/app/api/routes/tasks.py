@@ -282,12 +282,101 @@ def _load_sync_task_uids_map(db: Session, items: list[object]) -> dict[str, list
     return result
 
 
+
+def _parse_air_weekdays(value):
+    """Normalize cached TMDB update weekdays to sorted ISO weekdays (Mon=1..Sun=7)."""
+    import json as _json
+    raw = value
+    if isinstance(raw, str):
+        try:
+            raw = _json.loads(raw)
+        except Exception:
+            return None
+    if not isinstance(raw, (list, tuple)):
+        return None
+    out = []
+    for item in raw:
+        try:
+            day = int(item)
+        except Exception:
+            continue
+        if 1 <= day <= 7 and day not in out:
+            out.append(day)
+    return sorted(out) or None
+
+
+def _weekdays_from_details(details):
+    """Fallback: weekdays from TMDB detail next/last episode air dates (ISO)."""
+    from datetime import date as _date
+    if not isinstance(details, dict):
+        return None
+    days = []
+    for key in ('next_episode_to_air', 'last_episode_to_air'):
+        ep = details.get(key)
+        if isinstance(ep, dict):
+            air = ep.get('air_date')
+            if isinstance(air, str) and len(air) >= 10:
+                try:
+                    day = _date.fromisoformat(air[:10]).isoweekday()
+                except Exception:
+                    continue
+                if day not in days:
+                    days.append(day)
+    return sorted(days) or None
+
+
+def _coerce_year(value):
+    if isinstance(value, (int, float)) and value:
+        return int(value)
+    if isinstance(value, str) and len(value) >= 4 and value[:4].isdigit():
+        return int(value[:4])
+    return None
+
+
+def _load_tmdb_meta_map(db, items):
+    """Per-task TMDB meta from the cached TMDB detail rows (no new data source)."""
+    meta = {}
+    keys = []
+    for item in items or []:
+        tmdb_id = getattr(item, 'tmdb_id', None)
+        media_type = getattr(item, 'tmdb_media_type', None) or 'tv'
+        if tmdb_id:
+            keys.append((str(media_type), int(tmdb_id)))
+    if not keys:
+        return meta
+    try:
+        rows = (
+            db.query(TMDBMediaCache)
+            .filter(TMDBMediaCache.tmdb_id.in_([k[1] for k in keys]))
+            .all()
+        )
+    except Exception:
+        return meta
+    for row in rows:
+        mtype = str(getattr(row, 'media_type', 'tv') or 'tv')
+        tid = getattr(row, 'tmdb_id', None)
+        if tid is None:
+            continue
+        cached = getattr(row, 'update_weekdays_json', None)
+        if cached is None:
+            cached = getattr(row, 'update_weekdays', None)
+        year = getattr(row, 'year', None)
+        vote = getattr(row, 'vote_average', None)
+        meta[(mtype, int(tid))] = {
+            'air_weekdays': _parse_air_weekdays(cached),
+            'year': _coerce_year(year),
+            'vote_average': float(vote) if isinstance(vote, (int, float)) else None,
+        }
+    return meta
+
+
 def _task_out(
     db: Session,
     item,
     *,
     tmdb_status_map: dict[tuple[str, int], str | None] | None = None,
     tmdb_payload_map: dict[tuple[str, int], dict[str, object] | None] | None = None,
+    tmdb_meta_map: dict[tuple[str, int], dict[str, object]] | None = None,
     snapshot_map: dict[str, TaskSavepathSnapshot] | None = None,
     sync_task_uids_map: dict[str, list[str]] | None = None,
 ) -> TaskOut:
@@ -310,6 +399,10 @@ def _task_out(
     tmdb_status: str | None = None
     tmdb_is_ended: bool | None = None
     drama_update_progress = None
+    air_weekdays = None
+    tmdb_year = None
+    tmdb_vote_average = None
+    tmdb_genres = None
     key = _tmdb_cache_key(item)
     if key is not None:
         details = tmdb_payload_map.get(key) if isinstance(tmdb_payload_map, dict) else None
@@ -326,6 +419,29 @@ def _task_out(
         tmdb_status = tmdb_status_map.get(key) if isinstance(tmdb_status_map, dict) else _get_tmdb_status(db, key[0], key[1])
         if key[0] == "tv" and tmdb_status is not None:
             tmdb_is_ended = tmdb_status in ("Ended", "Canceled")
+        if tmdb_meta_map is None:
+            tmdb_meta_map = _load_tmdb_meta_map(db, [item])
+        _meta = (tmdb_meta_map or {}).get(key) or {}
+        air_weekdays = _meta.get('air_weekdays') or _weekdays_from_details(details)
+        tmdb_year = _meta.get('year')
+        if not tmdb_year and isinstance(details, dict):
+            for _dkey in ('first_air_date', 'release_date'):
+                _dval = details.get(_dkey)
+                if isinstance(_dval, str) and len(_dval) >= 4 and _dval[:4].isdigit():
+                    tmdb_year = int(_dval[:4])
+                    break
+        tmdb_vote_average = _meta.get('vote_average')
+        if tmdb_vote_average is None and isinstance(details, dict):
+            _vote = details.get('vote_average')
+            tmdb_vote_average = float(_vote) if isinstance(_vote, (int, float)) else None
+        if isinstance(details, dict):
+            _genres = details.get('genres')
+            if isinstance(_genres, list):
+                tmdb_genres = [
+                    g.get('name') if isinstance(g, dict) else str(g)
+                    for g in _genres
+                    if (isinstance(g, dict) and g.get('name')) or isinstance(g, str)
+                ][:3] or None
         if (
             key[0] == "tv"
             and str(getattr(item, "task_type", "") or "") == "drama"
@@ -373,6 +489,10 @@ def _task_out(
         tmdb_poster_path=tmdb_poster_path,
         tmdb_status=tmdb_status,
         tmdb_is_ended=tmdb_is_ended,
+        air_weekdays=air_weekdays,
+        tmdb_year=tmdb_year,
+        tmdb_vote_average=tmdb_vote_average,
+        tmdb_genres=tmdb_genres,
         drama_update_progress=drama_update_progress,
         enabled=item.enabled,
         addition=json.loads(item.addition_json) if item.addition_json else {},

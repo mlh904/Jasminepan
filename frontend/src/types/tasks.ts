@@ -68,6 +68,10 @@ export type TaskItem = {
   tmdb_poster_path?: string | null
   tmdb_status?: string | null
   tmdb_is_ended?: boolean | null
+  air_weekdays?: number[] | null
+  tmdb_year?: number | null
+  tmdb_vote_average?: number | null
+  tmdb_genres?: string[] | null
   drama_update_progress?: {
     available: boolean
     tmdb_season?: number | null

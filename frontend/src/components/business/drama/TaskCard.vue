@@ -14,7 +14,7 @@ const props = defineProps<{
 const posterFailed = ref(false)
 const posterUrl = computed(() => {
   const path = props.task.tmdb_poster_path
-  return props.task.tmdb_id && path?.startsWith('/') ? `https://image.tmdb.org/t/p/w185${path}` : ''
+  return props.task.tmdb_id && path?.startsWith('/') ? `https://image.tmdb.org/t/p/w500${path}` : ''
 })
 watch(posterUrl, () => { posterFailed.value = false })
 
@@ -169,6 +169,28 @@ const accountLabel = computed(() => {
   return '未识别账号'
 })
 
+const linkExpanded = ref(false)
+const pathExpanded = ref(false)
+const WEEKDAY_NAMES = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'] as const
+const weekdayLabels = computed(() =>
+  (props.task.air_weekdays ?? [])
+    .filter((d) => typeof d === 'number' && d >= 1 && d <= 7)
+    .sort((a, b) => a - b)
+    .map((d) => WEEKDAY_NAMES[d - 1])
+    .join('、'),
+)
+const resourceCount = computed(() =>
+  props.task.shareurls?.length ? props.task.shareurls.length : props.task.shareurl ? 1 : 0,
+)
+const metaLine = computed(() => {
+  const parts: string[] = []
+  if (props.task.tmdb_year) parts.push(String(props.task.tmdb_year))
+  const genres = (props.task.tmdb_genres ?? []).filter(Boolean).slice(0, 3)
+  if (genres.length) parts.push(genres.join(' / '))
+  if (typeof props.task.tmdb_vote_average === 'number') parts.push(`★ ${props.task.tmdb_vote_average.toFixed(1)}`)
+  if (resourceCount.value) parts.push(`资源 ${resourceCount.value} 条`)
+  return parts.join(' · ')
+})
 const syncCount = computed(() => (props.task.sync_task_uids || []).length)
 </script>
 
@@ -178,20 +200,22 @@ const syncCount = computed(() => (props.task.sync_task_uids || []).length)
     :class="{ 'drama-card--off': !task.enabled }"
   >
     <!-- 标题 + 状态 -->
-    <header class="drama-card__head">
-      <div class="drama-card__poster">
+  <header class="drama-card__head">
+          <div class="drama-card__poster">
         <img v-if="posterUrl && !posterFailed" :src="posterUrl" :alt="`${task.taskname}海报`" loading="lazy" @error="posterFailed = true" />
         <ImageOff v-else class="h-6 w-6" aria-label="暂无海报" />
       </div>
-      <h3 class="drama-card__title" :title="task.taskname">{{ task.taskname }}</h3>
-      <div class="drama-card__tags">
-        <span v-if="airStatusLabel" class="pill" :class="isEnded ? 'pill--teal' : 'pill--info'">
-          {{ airStatusLabel }}
-        </span>
-        <span class="pill" :class="`pill--${statusTone}`">{{ statusLabel }}</span>
-      </div>
-    </header>
-
+    <div class="drama-card__head-text">
+        <h3 class="drama-card__title" :title="task.taskname">{{ task.taskname }}</h3>
+        <div class="drama-card__tags">
+          <span v-if="airStatusLabel" class="pill" :class="isEnded ? 'pill--teal' : 'pill--info'">{{ airStatusLabel }}</span>
+          <span class="pill" :class="`pill--${statusTone}`">{{ statusLabel }}</span>
+        </div>
+        <p v-if="metaLine" class="drama-card__meta-line">{{ metaLine }}</p>
+        <p v-if="weekdayLabels" class="drama-card__airdays">播出：{{ weekdayLabels }}</p>
+    </div>
+  </header>
+  <div class="drama-card__body">
     <!-- 更新进度 -->
     <div v-if="progress" class="glass-inset drama-card__progress" :title="progressTitle">
       <div class="drama-card__progress-top">
@@ -231,15 +255,15 @@ const syncCount = computed(() => (props.task.sync_task_uids || []).length)
 
     <!-- 来源与保存路径 -->
     <div class="drama-card__meta">
-      <div class="drama-card__meta-row" :title="task.shareurl">
+      <button type="button" class="drama-card__meta-row" :title="linkExpanded ? '点击收起' : task.shareurl" @click="linkExpanded = !linkExpanded">
         <Link2 class="h-3.5 w-3.5 shrink-0" />
-        <span class="truncate">{{ truncate(task.shareurl, 36) }}</span>
+        <span class="drama-card__meta-row-text" :class="{ 'drama-card__meta-row-text--full': linkExpanded }">{{ linkExpanded ? task.shareurl : truncate(task.shareurl, 36) }}</span><span class="drama-card__meta-row-toggle">{{ linkExpanded ? '收起' : '展开' }}</span>
         <span v-if="backupLinkCount" class="pill pill--accent shrink-0" :title="`共 ${backupLinkCount + 1} 条链接，每次运行均会逐条转存`">+{{ backupLinkCount }} 源</span>
-      </div>
-      <div class="drama-card__meta-row" :title="task.savepath">
+      </button>
+      <button type="button" class="drama-card__meta-row" :title="pathExpanded ? '点击收起' : task.savepath" @click="pathExpanded = !pathExpanded">
         <FolderClosed class="h-3.5 w-3.5 shrink-0" />
-        <span class="truncate">{{ task.savepath || '-' }}</span>
-      </div>
+        <span class="drama-card__meta-row-text" :class="{ 'drama-card__meta-row-text--full': pathExpanded }">{{ (pathExpanded ? task.savepath : truncate(task.savepath, 36)) || '-' }}</span><span class="drama-card__meta-row-toggle">{{ pathExpanded ? '收起' : '展开' }}</span>
+      </button>
       <div v-if="task.shareurl_ban" class="drama-card__meta-row drama-card__meta-row--ban" :title="banTitle">
         <ShieldAlert class="h-3.5 w-3.5 shrink-0" />
         <span class="truncate">{{ banLabel }}</span>
@@ -274,6 +298,7 @@ const syncCount = computed(() => (props.task.sync_task_uids || []).length)
         </button>
       </div>
     </footer>
+      </div>
   </article>
 </template>
 
@@ -475,5 +500,58 @@ const syncCount = computed(() => (props.task.sync_task_uids || []).length)
   align-items: center;
   gap: 0.1rem;
   flex-shrink: 0;
+}
+
+/* Left thumbnail: poster on the left, title on the right (pre-banner layout) */
+.drama-card__head-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+.drama-card__body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  min-width: 0;
+}
+.drama-card__meta-line {
+  margin: 0;
+  font-size: 0.78rem;
+  color: hsl(var(--muted-foreground));
+}
+.drama-card__airdays {
+  margin: 0;
+  font-size: 0.78rem;
+  color: hsl(var(--primary));
+}
+button.drama-card__meta-row {
+  width: 100%;
+  background: transparent;
+  border: 0;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  padding: 0;
+}
+.drama-card__meta-row-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+}
+.drama-card__meta-row-text--full {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.drama-card__meta-row-toggle {
+  flex: none;
+  font-size: 0.7rem;
+  color: hsl(var(--primary));
+}
+.drama-card__foot {
+  margin-top: auto;
 }
 </style>

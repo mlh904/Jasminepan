@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, reactive, computed, watch } from 'vue'
+import { ref, reactive, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -174,14 +174,75 @@ function clearFilters() {
   selectedAccountName.value = ''
 }
 
+// --- 星期选择条：周一~周日 + 今日（北京时间），默认今日 ---
+type WeekdayKey = 'today' | 1 | 2 | 3 | 4 | 5 | 6 | 7
+const WEEKDAY_OPTIONS: { key: WeekdayKey; label: string }[] = [
+  { key: 1, label: '周一' },
+  { key: 2, label: '周二' },
+  { key: 3, label: '周三' },
+  { key: 4, label: '周四' },
+  { key: 5, label: '周五' },
+  { key: 6, label: '周六' },
+  { key: 7, label: '周日' },
+  { key: 'today', label: '今日' },
+]
+const WEEKDAY_LABELS: Record<number, string> = { 1: '周一', 2: '周二', 3: '周三', 4: '周四', 5: '周五', 6: '周六', 7: '周日' }
+const selectedWeekday = ref<WeekdayKey>('today')
+const todayWeekday = computed(() => {
+  const part = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Shanghai', weekday: 'short' }).format(new Date())
+  return ({ Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6, Sun: 7 } as Record<string, number>)[part] ?? 7
+})
+const activeWeekday = computed<number>(() => (selectedWeekday.value === 'today' ? todayWeekday.value : selectedWeekday.value))
+const activeWeekdayLabel = computed(() =>
+  selectedWeekday.value === 'today' ? '今日（' + WEEKDAY_LABELS[todayWeekday.value] + '）' : WEEKDAY_LABELS[activeWeekday.value],
+)
+const taskAirWeekdays = (t: TaskItem): number[] =>
+  Array.isArray(t.air_weekdays) ? t.air_weekdays.filter((d) => typeof d === 'number' && d >= 1 && d <= 7) : []
+const weekdayCounts = computed(() => {
+  const counts: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0 }
+  for (const t of filteredTasks.value) for (const d of taskAirWeekdays(t)) counts[d] += 1
+  return counts
+})
+const dayTasks = computed(() => filteredTasks.value.filter((t) => taskAirWeekdays(t).includes(activeWeekday.value)))
+const unknownWeekdayTasks = computed(() => filteredTasks.value.filter((t) => taskAirWeekdays(t).length === 0))
+function weekdayCount(key: WeekdayKey): number {
+  if (key === 'today') return dayTasks.value.length + unknownWeekdayTasks.value.length
+  return weekdayCounts.value[key] ?? 0
+}
+const weekdayTrackRef = ref<HTMLElement | null>(null)
+const weekdayThumbStyle = ref<Record<string, string | number>>({ left: 0, width: 0, opacity: 0 })
+function updateWeekdayThumb() {
+  const track = weekdayTrackRef.value
+  if (!track) return
+  const el = track.querySelector('[data-weekday="' + String(selectedWeekday.value) + '"]') as HTMLElement | null
+  if (!el) return
+  weekdayThumbStyle.value = { left: el.offsetLeft, width: el.offsetWidth, opacity: 1 }
+}
+watch(selectedWeekday, () => {
+  void nextTick(updateWeekdayThumb)
+})
+watch(dayTasks, () => {
+  void nextTick(updateWeekdayThumb)
+})
+onMounted(() => {
+  void nextTick(updateWeekdayThumb)
+  window.addEventListener('resize', updateWeekdayThumb)
+})
+onUnmounted(() => {
+  window.removeEventListener('resize', updateWeekdayThumb)
+})
+
 // Grouped tasks with category headers for display
 const groupedTasks = computed(() => {
   const groups: { category: TaskCategory; label: string; tasks: TaskItem[] }[] = []
   for (const cat of ['active', 'ended', 'disabled'] as TaskCategory[]) {
-    const items = filteredTasks.value.filter((t) => getTaskCategory(t) === cat)
+    const items = dayTasks.value.filter((t) => getTaskCategory(t) === cat)
     if (items.length) groups.push({ category: cat, label: CATEGORY_LABELS[cat], tasks: items })
   }
-  return groups
+    if (selectedWeekday.value === 'today' && unknownWeekdayTasks.value.length) {
+    groups.push({ category: 'active', label: '播出星期未知', tasks: unknownWeekdayTasks.value })
+  }
+return groups
 })
 
 // Category counts for stat tiles (over all tasks, not filtered)
@@ -326,7 +387,7 @@ function handleToggleStatus(task: TaskItem) {
     <!-- Content -->
     <div class="flex-1 overflow-y-auto p-6">
       <!-- Stat tiles -->
-      <div class="mb-4 grid grid-cols-3 gap-3">
+<div class="mb-4 grid grid-cols-3 gap-3">
         <div class="glass-panel glass-panel--interactive stat-tile">
           <div class="stat-tile__top">
             <span class="stat-tile__dot stat-tile__dot--active" />
@@ -502,8 +563,18 @@ function handleToggleStatus(task: TaskItem) {
         </template>
       </div>
 
+          <!-- 星期选择条：按 TMDB 播出星期分组，默认今日（北京时间） -->
+    <div class="weekday-bar" role="tablist" aria-label="按播出星期筛选">
+      <div ref="weekdayTrackRef" class="weekday-bar__track">
+        <span class="weekday-bar__thumb" :style="weekdayThumbStyle" aria-hidden="true" />
+        <button v-for="option in WEEKDAY_OPTIONS" :key="option.key" type="button" role="tab" :aria-selected="selectedWeekday === option.key" :data-weekday="option.key" class="weekday-bar__item" :class="{ 'weekday-bar__item--active': selectedWeekday === option.key }" @click="selectedWeekday = option.key">
+          {{ option.label }}<span class="weekday-bar__count">{{ weekdayCount(option.key) }}</span>
+        </button>
+      </div>
+      <p class="weekday-bar__hint">{{ activeWeekdayLabel }}更新 {{ dayTasks.length }} 部<span v-if="selectedWeekday === 'today' && unknownWeekdayTasks.length"> · 另有 {{ unknownWeekdayTasks.length }} 部播出星期未知，列在下方</span></p>
+    </div>
       <!-- Loading -->
-      <div v-if="isLoading" class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <div v-if="isLoading" class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-2">
         <Skeleton v-for="i in 6" :key="i" class="h-52 rounded-[1.15rem]" />
       </div>
 
@@ -534,13 +605,17 @@ function handleToggleStatus(task: TaskItem) {
 
       <!-- Task grid grouped by category -->
       <div v-else class="space-y-6">
+    <div v-if="!groupedTasks.length" class="weekday-empty">
+      <p>{{ activeWeekdayLabel }}没有更新的剧集</p>
+      <p class="weekday-empty__hint">切换其他星期或“今日”查看</p>
+    </div>
         <div v-for="group in groupedTasks" :key="group.category">
           <div class="group-head">
             <span class="stat-tile__dot" :class="`stat-tile__dot--${group.category}`" />
             <h2 class="group-head__label">{{ group.label }}</h2>
             <span class="filter-pill__count">{{ group.tasks.length }}</span>
           </div>
-          <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-2">
             <TaskCard
               v-for="task in group.tasks"
               :key="task.id"
@@ -667,5 +742,97 @@ function handleToggleStatus(task: TaskItem) {
   font-weight: 600;
   letter-spacing: -0.01em;
   color: hsl(var(--foreground));
+}
+
+/* 星期选择条：毛玻璃滑块，左右滑动切换时平滑滑动 */
+.weekday-bar {
+  margin-bottom: 1rem;
+}
+.weekday-bar__track {
+  position: relative;
+  display: flex;
+  gap: 2px;
+  overflow-x: auto;
+  border-radius: 999px;
+  padding: 4px;
+  background: hsl(var(--muted) / 0.5);
+  border: 1px solid hsl(var(--border));
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  scrollbar-width: none;
+}
+.weekday-bar__track::-webkit-scrollbar {
+  display: none;
+}
+.weekday-bar__thumb {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  border-radius: 999px;
+  background: hsl(var(--background) / 0.55);
+  border: 1px solid hsl(var(--border) / 0.8);
+  box-shadow: 0 2px 12px hsl(var(--foreground) / 0.12);
+  backdrop-filter: blur(16px) saturate(1.4);
+  -webkit-backdrop-filter: blur(16px) saturate(1.4);
+  transition:
+    left 0.35s cubic-bezier(0.22, 1, 0.36, 1),
+    width 0.35s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.2s ease;
+  z-index: 0;
+  pointer-events: none;
+}
+.weekday-bar__item {
+  position: relative;
+  z-index: 1;
+  flex: 1 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  padding: 0.45rem 0.7rem;
+  border-radius: 999px;
+  border: 0;
+  background: transparent;
+  color: hsl(var(--muted-foreground));
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.weekday-bar__item--active {
+  color: hsl(var(--foreground));
+}
+.weekday-bar__count {
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 0.05rem 0.35rem;
+  border-radius: 999px;
+  background: hsl(var(--muted-foreground) / 0.15);
+}
+.weekday-bar__item--active .weekday-bar__count {
+  background: hsl(var(--primary) / 0.18);
+  color: hsl(var(--primary));
+}
+.weekday-bar__hint {
+  margin: 0.5rem 0.25rem 0;
+  font-size: 0.78rem;
+  color: hsl(var(--muted-foreground));
+}
+.weekday-empty {
+  padding: 2.5rem 1rem;
+  text-align: center;
+  color: hsl(var(--muted-foreground));
+  border: 1px dashed hsl(var(--border));
+  border-radius: 0.9rem;
+}
+.weekday-empty__hint {
+  font-size: 0.8rem;
+  opacity: 0.8;
+}
+@media (max-width: 640px) {
+  .weekday-bar__item {
+    padding: 0.45rem 0.55rem;
+    font-size: 0.8rem;
+  }
 }
 </style>
