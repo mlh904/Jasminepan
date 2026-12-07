@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, watch, markRaw, type Component } from 'vue'
 import { useRoute } from 'vue-router'
-import { Puzzle, Bell, Database, ScrollText, Clapperboard, Wand2, ArrowLeftRight, Search, FolderTree } from 'lucide-vue-next'
+import { Puzzle, Bell, Database, ScrollText, Clapperboard, Wand2, ArrowLeftRight, Search, FolderTree, Settings } from 'lucide-vue-next'
 import PluginsSection from '@/components/business/settings/PluginsSection.vue'
 import NotificationsSection from '@/components/business/settings/NotificationsSection.vue'
 import CacheSection from '@/components/business/settings/CacheSection.vue'
@@ -15,21 +15,20 @@ import OpenListSection from '@/components/business/settings/system/OpenListSecti
 type SettingsCategory = {
   key: string
   label: string
-  emoji: string
   icon: Component
   component: Component
 }
 
 const categories: SettingsCategory[] = [
-  { key: 'plugins', label: '插件管理', emoji: '🧩', icon: markRaw(Puzzle), component: markRaw(PluginsSection) },
-  { key: 'notifications', label: '通知配置', emoji: '🔔', icon: markRaw(Bell), component: markRaw(NotificationsSection) },
-  { key: 'tmdb', label: 'TMDB 设置', emoji: '🎬', icon: markRaw(Clapperboard), component: markRaw(TmdbSection) },
-  { key: 'magic_regex', label: '重命名规则', emoji: '✨', icon: markRaw(Wand2), component: markRaw(MagicRegexSection) },
-  { key: 'transfer', label: '转存设置', emoji: '🔀', icon: markRaw(ArrowLeftRight), component: markRaw(TransferSection) },
-  { key: 'resource_search', label: '资源搜索', emoji: '🔎', icon: markRaw(Search), component: markRaw(ResourceSearchSection) },
-  { key: 'openlist', label: 'OpenList', emoji: '🗂️', icon: markRaw(FolderTree), component: markRaw(OpenListSection) },
-  { key: 'cache', label: '缓存管理', emoji: '💾', icon: markRaw(Database), component: markRaw(CacheSection) },
-  { key: 'audit', label: '审计日志', emoji: '📜', icon: markRaw(ScrollText), component: markRaw(AuditLogSection) },
+  { key: 'plugins', label: '插件管理', icon: markRaw(Puzzle), component: markRaw(PluginsSection) },
+  { key: 'notifications', label: '通知配置', icon: markRaw(Bell), component: markRaw(NotificationsSection) },
+  { key: 'tmdb', label: 'TMDB 设置', icon: markRaw(Clapperboard), component: markRaw(TmdbSection) },
+  { key: 'magic_regex', label: '重命名规则', icon: markRaw(Wand2), component: markRaw(MagicRegexSection) },
+  { key: 'transfer', label: '转存设置', icon: markRaw(ArrowLeftRight), component: markRaw(TransferSection) },
+  { key: 'resource_search', label: '资源搜索', icon: markRaw(Search), component: markRaw(ResourceSearchSection) },
+  { key: 'openlist', label: 'OpenList', icon: markRaw(FolderTree), component: markRaw(OpenListSection) },
+  { key: 'cache', label: '缓存管理', icon: markRaw(Database), component: markRaw(CacheSection) },
+  { key: 'audit', label: '审计日志', icon: markRaw(ScrollText), component: markRaw(AuditLogSection) },
 ]
 
 const route = useRoute()
@@ -59,7 +58,7 @@ const activeCategory = () => categories.find((c) => c.key === activeKey.value)!
   <div class="flex h-full flex-col">
     <!-- Header -->
     <div class="border-b border-[hsl(var(--border))] px-6 pt-5 pb-4">
-      <h1 class="text-2xl font-bold text-[hsl(var(--foreground))]">⚙️ 设置</h1>
+      <h1 class="text-2xl font-bold text-[hsl(var(--foreground))]"><Settings class="mr-1.5 inline-block h-[1em] w-[1em] align-[-0.125em]" /> 设置</h1>
     </div>
 
     <!-- Mobile: horizontal scroll tabs -->

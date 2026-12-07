@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 import { ToggleSwitch } from '@/components/ui/toggle-switch'
-import { Plus, Pencil, Trash2, TestTube2, Loader2, RefreshCw, BookOpen } from 'lucide-vue-next'
+import { Plus, Pencil, Trash2, TestTube2, Loader2, RefreshCw, BookOpen, Sparkles } from 'lucide-vue-next'
 import { useToast } from '@/composables/useToast'
 import { useMagicRegexRulesQuery } from '@/hooks/queries/settings'
 import { useUpsertMagicRegexRuleMutation, useDeleteMagicRegexRuleMutation } from '@/hooks/mutations/settings'
@@ -81,7 +81,7 @@ function testRegex() {
   <div class="mx-auto max-w-4xl space-y-6">
     <div class="flex items-center justify-between">
       <div>
-        <h2 class="text-base font-semibold text-[hsl(var(--foreground))]">✨ 重命名规则</h2>
+        <h2 class="text-base font-semibold text-[hsl(var(--foreground))]"><Sparkles class="mr-1.5 inline-block h-[1em] w-[1em] align-[-0.125em]" /> 重命名规则</h2>
         <p class="mt-0.5 text-xs text-[hsl(var(--muted-foreground))]">
           规则 key 需以 <code class="rounded bg-[hsl(var(--muted))] px-1">$</code> 开头，在追剧任务中将 pattern 设为该 key 即可使用。
           <a

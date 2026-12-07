@@ -1,18 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, ref } from 'vue'
-import {
-  RefreshCw,
-  Search,
-  X,
-  FileText,
-  Loader2,
-  CheckCircle2,
-  XCircle,
-  ListFilter,
-  PlayCircle,
-  Wand2,
-  Settings2,
-} from 'lucide-vue-next'
+import { RefreshCw, Search, X, FileText, Loader2, CheckCircle2, XCircle, ListFilter, PlayCircle, Wand2, Settings2, ScrollText } from 'lucide-vue-next'
 import { fetchAuditLogs, fetchAuditLogDetail } from '@/api/audit'
 import type { AuditLogItem } from '@/types/audit'
 import { useToast } from '@/composables/useToast'
@@ -157,7 +145,7 @@ loadData()
     <!-- Header -->
     <div class="mb-5 flex items-center justify-between gap-3">
       <div>
-        <h2 class="text-lg font-semibold text-[hsl(var(--foreground))]">📜 审计日志</h2>
+        <h2 class="text-lg font-semibold text-[hsl(var(--foreground))]"><ScrollText class="mr-1.5 inline-block h-[1em] w-[1em] align-[-0.125em]" /> 审计日志</h2>
         <p class="mt-0.5 text-sm text-[hsl(var(--muted-foreground))]">谁、何时、做了什么，结果如何</p>
       </div>
       <button

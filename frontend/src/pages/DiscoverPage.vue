@@ -5,6 +5,7 @@ import MediaDiscover from '@/components/business/drama/MediaDiscover.vue'
 import DramaTaskLauncher from '@/components/business/drama/DramaTaskLauncher.vue'
 import { useDramaTaskLauncher } from '@/composables/useDramaTaskLauncher'
 import type { DramaTaskPreset } from '@/types/dramaLauncher'
+import { Search } from 'lucide-vue-next'
 
 const route = useRoute()
 const initialQuery = computed(() => String(route.query.q || ''))
@@ -19,7 +20,7 @@ function openCreateWithTMDB(payload: DramaTaskPreset) {
   <div class="flex h-full flex-col">
     <!-- Header -->
     <div class="border-b border-[hsl(var(--border))] px-6 pt-5 pb-4">
-      <h1 class="text-2xl font-bold text-[hsl(var(--foreground))]">🔍 影视发现</h1>
+      <h1 class="text-2xl font-bold text-[hsl(var(--foreground))]"><Search class="mr-1.5 inline-block h-[1em] w-[1em] align-[-0.125em]" /> 影视发现</h1>
       <p class="mt-0.5 text-sm text-[hsl(var(--muted-foreground))]">浏览豆瓣分类或搜索 TMDB，一键加入追剧</p>
     </div>
 

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { Search, Film, ArrowRight, Star, Plus, Pencil } from 'lucide-vue-next'
+import { Search, Film, ArrowRight, Star, Plus, Pencil, CalendarDays } from 'lucide-vue-next'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import DramaCalendar from '@/components/business/drama/DramaCalendar.vue'
@@ -207,7 +207,7 @@ async function handleAddFromDouban(item: DoubanListItem) {
     <!-- ===== Calendar (main content) ===== -->
     <section class="flex-1 px-6 py-6">
       <div class="mx-auto max-w-6xl">
-        <h2 class="mb-4 text-xl font-bold text-[hsl(var(--foreground))]">🗓️ 追剧日历</h2>
+        <h2 class="mb-4 text-xl font-bold text-[hsl(var(--foreground))]"><CalendarDays class="mr-1.5 inline-block h-[1em] w-[1em] align-[-0.125em]" /> 追剧日历</h2>
         <DramaCalendar />
       </div>
     </section>

@@ -33,7 +33,7 @@ function save() {
 
 <template>
   <div class="mx-auto max-w-3xl space-y-6">
-    <SettingCard title="🗂️ OpenList 配置" description="配置 OpenList 服务地址和认证信息" :icon="FolderTree">
+    <SettingCard title=" OpenList 配置" description="配置 OpenList 服务地址和认证信息" :icon="FolderTree">
       <template #actions>
         <Button variant="outline" size="sm" @click="refetch()">
           <RefreshCw class="h-4 w-4" />

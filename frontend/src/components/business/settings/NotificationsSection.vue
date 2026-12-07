@@ -359,7 +359,7 @@ const summary = computed(() => {
     <!-- Header -->
     <div class="mb-5 flex items-center justify-between">
       <div>
-        <h2 class="text-lg font-semibold text-[hsl(var(--foreground))]">🔔 通知配置</h2>
+        <h2 class="text-lg font-semibold text-[hsl(var(--foreground))]"><Bell class="mr-1.5 inline-block h-[1em] w-[1em] align-[-0.125em]" /> 通知配置</h2>
         <p class="mt-0.5 text-sm text-[hsl(var(--muted-foreground))]">
           管理消息通知渠道 ·
           <span class="text-[hsl(var(--foreground))]">{{ summary.enabled }}</span> 已启用 /

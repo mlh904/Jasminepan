@@ -128,6 +128,280 @@ function nextAirDateFromDetail(detail: TMDBDetail | undefined): string | null {
   return String(d || '').trim() || null
 }
 
+// Per-date episode: show the episode(s) TMDB says aired on that date, never one episode reused for every day.
+function formatSeasonEpisode(seasonNumber: number, episodeNumber: number): string {
+  return seasonNumber > 0 ? `S${seasonNumber}E${episodeNumber}` : '第' + episodeNumber + '集'
+}
+
+// ---- 播出规律推断：TMDB 只给部分集 air_date 时，按规律往后推 ----
+// TMDB 的 seasons_full 里每集都有 episode_number，只有已播出的集有 air_date；
+// 未播出的集 air_date 为空。按已播出集的“每天几集、隔几天播”往后推，给每个播出日分集。
+type DatedEpisodeItem = { season: number; episode: number; airDate: string }
+
+function compareEpisode(a: { season: number; episode: number }, b: { season: number; episode: number }): number {
+  return a.season - b.season || a.episode - b.episode
+}
+
+function formatEpisodeList(found: Array<{ season: number; episode: number }>): string {
+  if (!found.length) return ''
+  const sorted = [...found].sort(compareEpisode)
+  const first = sorted[0]
+  const last = sorted[sorted.length - 1]
+  if (sorted.length > 1 && first.season === last.season && last.episode - first.episode === sorted.length - 1) {
+    return first.season > 0 ? `S${first.season}E${first.episode}-${last.episode}` : '第' + first.episode + '-' + last.episode + '集'
+  }
+  return sorted.map((x) => formatSeasonEpisode(x.season, x.episode)).join(' / ')
+}
+
+function collectAllEpisodes(data: any): DatedEpisodeItem[] {
+  const list: DatedEpisodeItem[] = []
+  const seasonsFull = Array.isArray(data?.seasons_full) ? data.seasons_full : []
+  for (const season of seasonsFull) {
+    const episodes = Array.isArray(season?.episodes) ? season.episodes : []
+    for (const ep of episodes) {
+      const en = Number(ep?.episode_number) || 0
+      if (en <= 0) continue
+      const sn = Number(ep?.season_number ?? season?.season_number) || 0
+      list.push({ season: sn, episode: en, airDate: String(ep?.air_date || '').slice(0, 10) })
+    }
+  }
+  list.sort(compareEpisode)
+  return list
+}
+
+function shiftDate(d: Date, days: number): Date {
+  const c = new Date(d.getTime())
+  c.setDate(c.getDate() + days)
+  return dateOnly(c)
+}
+
+type BroadcastPattern = {
+  perDay: number
+  weekdays: WeekdayKey[]
+  datedByDate: Map<string, Array<{ season: number; episode: number }>>
+  episodes: DatedEpisodeItem[]
+  firstDated: string
+  lastDated: string
+  episodeCountBySeason: Map<number, number>
+}
+
+// 与后端 _infer_weekdays_from_weekday_samples 一致：按时间衰减加权，越近的播出日权重越大；
+// 单个星期占加权 60% 以上时只取该星期，否则取原始次数 >= 2 且加权占比 >= 20% 的星期；
+// 样本分散（>= 7 个样本、>= 5 个不同星期且最大占比 <= 40%）时视为每天播出，返回全部星期。
+function inferWeekdaysFromSamples(samples: number[]): WeekdayKey[] {
+  const valid = samples.filter((n) => n >= 1 && n <= 7)
+  if (valid.length === 0) return []
+  const unique = [...new Set(valid)].sort((a, b) => a - b) as WeekdayKey[]
+  const total = valid.length
+  const decay = 0.9
+  const rawCounts = new Map<number, number>()
+  const weightedCounts = new Map<number, number>()
+  let weightedTotal = 0
+  valid.forEach((day, i) => {
+    const age = total - 1 - i
+    const w = Math.pow(decay, age)
+    weightedTotal += w
+    rawCounts.set(day, (rawCounts.get(day) || 0) + 1)
+    weightedCounts.set(day, (weightedCounts.get(day) || 0) + w)
+  })
+  let mostDay = valid[0]
+  let mostWeight = 0
+  weightedCounts.forEach((w, d) => {
+    if (w > mostWeight) {
+      mostWeight = w
+      mostDay = d
+    }
+  })
+  let picked: number[] = []
+  if (total >= 4 && weightedTotal > 0 && mostWeight / weightedTotal >= 0.6) {
+    picked = [mostDay]
+  } else {
+    const sorted = [...weightedCounts.entries()].sort((a, b) => b[1] - a[1])
+    for (const [d, w] of sorted) {
+      if ((rawCounts.get(d) || 0) >= 2 && weightedTotal > 0 && w / weightedTotal >= 0.2) picked.push(d)
+    }
+  }
+  if (picked.length === 0) picked = [...valid]
+  picked = [...new Set(picked.filter((n) => n >= 1 && n <= 7))].sort((a, b) => a - b)
+  if (total >= 7 && unique.length >= 5 && weightedTotal > 0 && mostWeight / weightedTotal <= 0.4) {
+    return unique
+  }
+  return picked.slice(0, 3) as WeekdayKey[]
+}
+
+// 混合播出间隔下，用最近的播出日推断当前星期：取最近 10 个播出日（每个日期一个样本，
+// 避免一日多集放大权重），再补上下一集的播出星期；推断不出时回退到全部历史星期。
+function inferRecentBroadcastWeekdays(dated: DatedEpisodeItem[], data: any): WeekdayKey[] {
+  const samples: number[] = []
+  const recentDates = [...new Set(dated.map((e) => e.airDate))].sort().slice(-10)
+  for (const key of recentDates) {
+    const d = parseDateOnly(key)
+    if (d) samples.push(isoWeekdayFromDate(d))
+  }
+  const nextEp = data?.next_episode_to_air
+  if (nextEp && typeof nextEp === 'object') {
+    const nd = parseDateOnly(String(nextEp.air_date || '').slice(0, 10))
+    if (nd) samples.push(isoWeekdayFromDate(nd))
+  }
+  const recent = inferWeekdaysFromSamples(samples)
+  if (recent.length > 0) return recent
+  return normalizeWeekdays(dated.map((e) => { const d = parseDateOnly(e.airDate); return d ? isoWeekdayFromDate(d) : 0 }))
+}
+
+function inferBroadcastPattern(detail: TMDBDetail | undefined): BroadcastPattern | null {
+  const data: any = detail?.data
+  if (!data) return null
+  const episodes = collectAllEpisodes(data)
+  const dated = episodes.filter((e) => e.airDate)
+  if (dated.length < 2) return null
+  const datedByDate = new Map<string, Array<{ season: number; episode: number }>>()
+  for (const e of dated) {
+    if (!datedByDate.has(e.airDate)) datedByDate.set(e.airDate, [])
+    datedByDate.get(e.airDate)!.push({ season: e.season, episode: e.episode })
+  }
+  const dates = [...datedByDate.keys()].sort()
+  const counts = new Map<number, number>()
+  for (const d of dates) {
+    const n = datedByDate.get(d)!.length
+    counts.set(n, (counts.get(n) || 0) + 1)
+  }
+  let perDay = datedByDate.get(dates[dates.length - 1])!.length
+  let bestCount = 0
+  for (const [n, c] of counts) {
+    if (c > bestCount) { bestCount = c; perDay = n }
+  }
+  const gaps: number[] = []
+  for (let i = 1; i < dates.length; i++) {
+    const a = parseDateOnly(dates[i - 1])
+    const b = parseDateOnly(dates[i])
+    if (a && b) gaps.push(Math.round((dateOnly(b).getTime() - dateOnly(a).getTime()) / 86400000))
+  }
+  const allOne = gaps.length > 0 && gaps.every((g) => g === 1)
+  const allSeven = gaps.length > 0 && gaps.every((g) => g === 7)
+  let weekdays: WeekdayKey[]
+  if (allOne) {
+    weekdays = [1, 2, 3, 4, 5, 6, 7]
+  } else if (allSeven) {
+    const d = parseDateOnly(dates[dates.length - 1])
+    weekdays = d ? [isoWeekdayFromDate(d)] : []
+  } else {
+    // 混合间隔：不要用全部历史播出日的星期并集，首播日/旧档期/特别篇的星期会残留，
+    // 导致剧出现在它早已不播的那天，而那天又解不出集数。只用最近的播出日推断当前档期，
+    // 与后端 update_weekdays（最近一季后 10 个播出日，加权）保持一致。
+    weekdays = inferRecentBroadcastWeekdays(dated, data)
+  }
+  const episodeCountBySeason = new Map<number, number>()
+  const seasons = Array.isArray(data?.seasons) ? data.seasons : []
+  for (const s of seasons) {
+    const sn = Number(s?.season_number) || 0
+    const cnt = Number(s?.episode_count) || 0
+    if (sn > 0 && cnt > 0) episodeCountBySeason.set(sn, cnt)
+  }
+  for (const e of episodes) {
+    const cur = episodeCountBySeason.get(e.season) || 0
+    if (e.episode > cur) episodeCountBySeason.set(e.season, e.episode)
+  }
+  return { perDay, weekdays, datedByDate, episodes, firstDated: dates[0], lastDated: dates[dates.length - 1], episodeCountBySeason }
+}
+
+function inferBroadcastWeekdays(detail: TMDBDetail | undefined): WeekdayKey[] {
+  const pattern = inferBroadcastPattern(detail)
+  return pattern ? pattern.weekdays : []
+}
+
+function extrapolatedEpisodeInfoForDate(detail: TMDBDetail | undefined, dateKey: string): string {
+  const pattern = inferBroadcastPattern(detail)
+  if (!pattern || !dateKey) return ''
+  const target = parseDateOnly(dateKey)
+  if (!target) return ''
+  const targetKey = formatYYYYMMDD(dateOnly(target))
+  if (pattern.datedByDate.has(targetKey)) return ''
+  const first = parseDateOnly(pattern.firstDated)
+  if (!first) return ''
+  if (targetKey < pattern.firstDated) return ''
+  const sorted = pattern.episodes
+  const used = new Set<string>()
+  let lastUsed: { season: number; episode: number } | null = null
+  let day = dateOnly(first)
+  const end = dateOnly(target)
+  while (day.getTime() <= end.getTime()) {
+    const key = formatYYYYMMDD(day)
+    const dated = pattern.datedByDate.get(key) || []
+    if (dated.length > 0) {
+      for (const e of dated) {
+        used.add(e.season + '|' + e.episode)
+        if (!lastUsed || compareEpisode(e, lastUsed) > 0) lastUsed = e
+      }
+      if (key === targetKey) return formatEpisodeList(dated)
+      day = shiftDate(day, 1)
+      continue
+    }
+    if (!pattern.weekdays.includes(isoWeekdayFromDate(day))) {
+      day = shiftDate(day, 1)
+      continue
+    }
+    const nextDated = sorted.find((e) => e.airDate && e.airDate > key)
+    const assigned: Array<{ season: number; episode: number }> = []
+    while (assigned.length < pattern.perDay) {
+      const candidate = sorted.find((e) => !e.airDate && !used.has(e.season + '|' + e.episode) && (!lastUsed || compareEpisode(e, lastUsed) > 0) && (!nextDated || compareEpisode(e, nextDated) < 0))
+      if (candidate) {
+        assigned.push({ season: candidate.season, episode: candidate.episode })
+        used.add(candidate.season + '|' + candidate.episode)
+        lastUsed = candidate
+        continue
+      }
+      if (!lastUsed) break
+      const cap = pattern.episodeCountBySeason.get(lastUsed.season) || 0
+      const nextNo = lastUsed.episode + 1
+      if (cap > 0 && nextNo > cap) break
+      if (nextDated && nextDated.season === lastUsed.season && nextNo >= nextDated.episode) break
+      const synthetic = { season: lastUsed.season, episode: nextNo }
+      assigned.push(synthetic)
+      lastUsed = synthetic
+    }
+    if (key === targetKey) return formatEpisodeList(assigned)
+    day = shiftDate(day, 1)
+  }
+  return ''
+}
+
+function episodeInfoForDate(detail: TMDBDetail | undefined, dateKey: string): string {
+  if (!detail || !dateKey) return ''
+  const data: any = detail.data
+  if (!data) return ''
+  const found: Array<{ season: number; episode: number }> = []
+  const seasonsFull = Array.isArray(data.seasons_full) ? data.seasons_full : []
+  for (const season of seasonsFull) {
+    const episodes = Array.isArray(season?.episodes) ? season.episodes : []
+    for (const ep of episodes) {
+      const airDate = String(ep?.air_date || '').slice(0, 10)
+      if (airDate !== dateKey) continue
+      const sn = Number(ep?.season_number ?? season?.season_number) || 0
+      const en = Number(ep?.episode_number) || 0
+      if (en <= 0) continue
+      found.push({ season: sn, episode: en })
+    }
+  }
+  if (found.length > 0) {
+    found.sort((a, b) => a.season - b.season || a.episode - b.episode)
+    const first = found[0]
+    const last = found[found.length - 1]
+    if (found.length > 1 && first.season === last.season && last.episode - first.episode === found.length - 1) {
+      return first.season > 0 ? `S${first.season}E${first.episode}-${last.episode}` : '第' + first.episode + '-' + last.episode + '集'
+    }
+    return found.map((x) => formatSeasonEpisode(x.season, x.episode)).join(' / ')
+  }
+  for (const ep of [data.next_episode_to_air, data.last_episode_to_air]) {
+    if (!ep || typeof ep !== 'object') continue
+    if (String(ep.air_date || '').slice(0, 10) !== dateKey) continue
+    const sn = Number(ep.season_number) || 0
+    const en = Number(ep.episode_number) || 0
+    if (en <= 0) continue
+    return formatSeasonEpisode(sn, en)
+  }
+  return extrapolatedEpisodeInfoForDate(detail, dateKey)
+}
+
 function episodeInfoFromDetail(task: TaskItem, detail: TMDBDetail | undefined): string {
   const data = detail?.data
   if (!data) {
@@ -258,7 +532,8 @@ const schedules = computed<ScheduleItem[]>(() => {
       if (d) airDateWeekdays = [isoWeekdayFromDate(d)]
     }
 
-    const days = tmdbWeekdays.length ? tmdbWeekdays : airDateWeekdays.length ? airDateWeekdays : runWeekdays
+    const inferredWeekdays = inferBroadcastWeekdays(detail)
+  const days = inferredWeekdays.length ? inferredWeekdays : tmdbWeekdays.length ? tmdbWeekdays : airDateWeekdays.length ? airDateWeekdays : runWeekdays
     if (!days.length) continue
 
     list.push({
@@ -292,13 +567,18 @@ const weekEntriesByDate = computed(() => {
       if (!by.has(key)) by.set(key, [])
       const list = by.get(key)!
       if (list.some((e) => e.taskId === s.task.id)) continue
+      const detail = s.tmdbId ? detailsById[s.tmdbId] : undefined
+      const episodeInfo = s.tmdbId ? episodeInfoForDate(detail, key) : ''
+      // 有 TMDB 详情且能推断播出规律时，当天解不出集数说明当天并不播出，直接不展示，
+      // 避免只剩剧名、没有集数；详情未加载或推不出规律时保持原样展示。
+      if (detail && !episodeInfo && inferBroadcastPattern(detail)) continue
       list.push({
         taskId: s.task.id,
         tmdbId: s.tmdbId,
         task: s.task,
         title: s.title,
         posterUrl: s.posterUrl,
-        episodeInfo: s.episodeInfo,
+        episodeInfo,
         progressPercent: s.progressPercent,
       })
     }
@@ -356,13 +636,18 @@ const monthEntriesByDate = computed(() => {
       if (!by.has(key)) by.set(key, [])
       const list = by.get(key)!
       if (list.some((e) => e.taskId === s.task.id)) continue
+      const detail = s.tmdbId ? detailsById[s.tmdbId] : undefined
+      const episodeInfo = s.tmdbId ? episodeInfoForDate(detail, key) : ''
+      // 有 TMDB 详情且能推断播出规律时，当天解不出集数说明当天并不播出，直接不展示，
+      // 避免只剩剧名、没有集数；详情未加载或推不出规律时保持原样展示。
+      if (detail && !episodeInfo && inferBroadcastPattern(detail)) continue
       list.push({
         taskId: s.task.id,
         tmdbId: s.tmdbId,
         task: s.task,
         title: s.title,
         posterUrl: s.posterUrl,
-        episodeInfo: s.episodeInfo,
+        episodeInfo,
         progressPercent: s.progressPercent,
       })
     }

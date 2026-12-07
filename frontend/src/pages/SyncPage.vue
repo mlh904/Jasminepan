@@ -13,7 +13,7 @@ import {
   AlertDialogAction,
   AlertDialogCancel,
 } from '@/components/ui/alert-dialog'
-import { Plus, FileCheck } from 'lucide-vue-next'
+import { Plus, FileCheck, CheckCircle2, Folder, FolderOpen, RefreshCw, Zap, Clock } from 'lucide-vue-next'
 import { useToast } from '@/composables/useToast'
 import { useSyncTasksQuery } from '@/hooks/queries/sync'
 import { useDeleteSyncTaskMutation, useUpdateSyncTaskMutation, useCancelSyncExecutionMutation } from '@/hooks/mutations/sync'
@@ -217,7 +217,7 @@ function execStatusClass(status: string): string {
     <!-- Header -->
     <div class="flex items-center justify-between">
       <div>
-        <h1 class="text-2xl font-bold text-[hsl(var(--foreground))]">🔄 同步任务</h1>
+        <h1 class="text-2xl font-bold text-[hsl(var(--foreground))]"><RefreshCw class="mr-1.5 inline-block h-[1em] w-[1em] align-[-0.125em]" /> 同步任务</h1>
         <p class="mt-0.5 text-sm text-[hsl(var(--muted-foreground))]">本地与网盘之间的文件同步编排</p>
       </div>
       <Button @click="openCreateSheet">
@@ -230,21 +230,21 @@ function execStatusClass(status: string): string {
     <div class="grid grid-cols-3 gap-3">
       <div class="glass-tile">
         <div class="glass-tile__top">
-          <span class="glass-tile__emoji">📁</span>
+          <span class="glass-tile__icon"><Folder class="h-[1em] w-[1em] shrink-0" /></span>
           <span class="glass-tile__label">任务总数</span>
         </div>
         <div class="glass-tile__value">{{ taskCount }}</div>
       </div>
       <div class="glass-tile">
         <div class="glass-tile__top">
-          <span class="glass-tile__emoji">⚡</span>
+          <span class="glass-tile__icon"><Zap class="h-[1em] w-[1em] shrink-0" /></span>
           <span class="glass-tile__label">运行中</span>
         </div>
         <div class="glass-tile__value">{{ runningCount }}</div>
       </div>
       <div class="glass-tile">
         <div class="glass-tile__top">
-          <span class="glass-tile__emoji">✅</span>
+          <span class="glass-tile__icon"><CheckCircle2 class="h-[1em] w-[1em] shrink-0" /></span>
           <span class="glass-tile__label">已启用</span>
         </div>
         <div class="glass-tile__value">{{ enabledCount }}</div>
@@ -261,7 +261,7 @@ function execStatusClass(status: string): string {
       v-else-if="!tasks?.length"
       class="glass-card flex flex-col items-center justify-center py-16 text-center"
     >
-      <div class="mb-4 text-5xl">📂</div>
+      <div class="mb-4 text-5xl"><FolderOpen class="mr-1 inline-block h-[1em] w-[1em] align-[-0.125em]" /></div>
       <h3 class="text-lg font-medium text-[hsl(var(--foreground))]">暂无同步任务</h3>
       <p class="mt-1 text-sm text-[hsl(var(--muted-foreground))]">
         创建同步任务来在本地与网盘之间同步文件
@@ -293,7 +293,7 @@ function execStatusClass(status: string): string {
     <!-- Execution History -->
     <div v-if="selectedTask" class="glass-card space-y-3">
       <div class="flex items-center gap-2">
-        <span class="text-base">🕘</span>
+        <span class="text-base"><Clock class="h-[1em] w-[1em] shrink-0" /></span>
         <h2 class="text-base font-semibold text-[hsl(var(--foreground))]">
           执行历史 — {{ selectedTask.name }}
         </h2>

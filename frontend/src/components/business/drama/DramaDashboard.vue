@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { RefreshCw, ChevronRight } from 'lucide-vue-next'
+import { RefreshCw, ChevronRight, AlertTriangle, BarChart3, Bell, CalendarDays, CheckCircle2, Clapperboard, Clock, HardDrive, Hourglass, Inbox, Moon, Sparkles, Target, Tv, User, X, Check, Popcorn } from 'lucide-vue-next'
 import { fetchCapacityOverview, fetchDramaOverview } from '@/api/dashboard'
 import { refreshDriveAccountProfiles } from '@/api/extensions'
 import { fetchTMDBDetail } from '@/api/media'
@@ -104,7 +104,7 @@ async function handleRefreshDrama() {
   dramaRefreshing.value = true
   try {
     await loadDrama()
-    toast.success('追剧数据已刷新 🔄')
+    toast.success('追剧数据已刷新')
   } finally {
     dramaRefreshing.value = false
   }
@@ -115,7 +115,7 @@ async function handleRefreshCapacity() {
   try {
     await refreshDriveAccountProfiles()
     await loadCapacity()
-    toast.success('容量快照已刷新 💾')
+    toast.success('容量快照已刷新')
   } catch (e: any) {
     toast.error(e?.message || '刷新容量失败')
   } finally {
@@ -297,7 +297,7 @@ onMounted(() => {
     <!-- Header -->
     <div class="flex flex-wrap items-end justify-between gap-3">
       <div>
-        <h2 class="text-xl font-bold text-[hsl(var(--foreground))]">📊 追剧大盘</h2>
+        <h2 class="text-xl font-bold text-[hsl(var(--foreground))]"><BarChart3 class="mr-1.5 inline-block h-[1em] w-[1em] align-[-0.125em]" /> 追剧大盘</h2>
         <p class="mt-0.5 text-sm text-[hsl(var(--muted-foreground))]">
           活跃 {{ activeTaskCount }} · 7 日更新 {{ contentSummary.next7d_count }} · 成功率 {{ successRateText }}
         </p>
@@ -330,30 +330,30 @@ onMounted(() => {
     <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
       <div class="glass-tile">
         <div class="glass-tile__top">
-          <span class="glass-tile__emoji">📺</span>
+          <span class="glass-tile__icon"><Tv class="h-[1em] w-[1em] shrink-0" /></span>
           <span class="glass-tile__label">活跃订阅</span>
         </div>
         <div class="glass-tile__value">{{ activeTaskCount }}</div>
         <div class="glass-tile__hint">
           <template v-if="dramaOverview?.summary.unknown_schedule_count">
-            ⚠️ 未配置更新日 {{ dramaOverview.summary.unknown_schedule_count }}
+            <AlertTriangle class="mr-1 inline-block h-[1em] w-[1em] align-[-0.125em]" /> 未配置更新日 {{ dramaOverview.summary.unknown_schedule_count }}
           </template>
-          <template v-else>✅ 更新日完整</template>
+          <template v-else><CheckCircle2 class="mr-1 inline-block h-[1em] w-[1em] align-[-0.125em]" /> 更新日完整</template>
         </div>
       </div>
 
       <div class="glass-tile">
         <div class="glass-tile__top">
-          <span class="glass-tile__emoji">✨</span>
+          <span class="glass-tile__icon"><Sparkles class="h-[1em] w-[1em] shrink-0" /></span>
           <span class="glass-tile__label">本月新增</span>
         </div>
         <div class="glass-tile__value">{{ monthSuccessCount }}</div>
-        <div class="glass-tile__hint">🎬 本月成功执行</div>
+        <div class="glass-tile__hint"><Clapperboard class="mr-1 inline-block h-[1em] w-[1em] align-[-0.125em]" /> 本月成功执行</div>
       </div>
 
       <div class="glass-tile">
         <div class="glass-tile__top">
-          <span class="glass-tile__emoji">💾</span>
+          <span class="glass-tile__icon"><HardDrive class="h-[1em] w-[1em] shrink-0" /></span>
           <span class="glass-tile__label">空间使用率</span>
         </div>
         <div class="glass-tile__value">{{ capacityUsageText }}</div>
@@ -365,13 +365,13 @@ onMounted(() => {
 
       <div class="glass-tile">
         <div class="glass-tile__top">
-          <span class="glass-tile__emoji">✅</span>
+          <span class="glass-tile__icon"><CheckCircle2 class="h-[1em] w-[1em] shrink-0" /></span>
           <span class="glass-tile__label">任务成功率</span>
         </div>
         <div class="glass-tile__value">{{ successRateText }}</div>
         <div class="glass-tile__hint">
           <template v-if="dramaOverview">
-            ✔ {{ dramaOverview.summary.execution_success }} · ✖ {{ dramaOverview.summary.execution_failed }}
+            <Check class="mr-1 inline-block h-[1em] w-[1em] align-[-0.125em]" /> {{ dramaOverview.summary.execution_success }} · <X class="mr-1 inline-block h-[1em] w-[1em] align-[-0.125em]" /> {{ dramaOverview.summary.execution_failed }}
           </template>
           <template v-else>暂无记录</template>
         </div>
@@ -379,13 +379,13 @@ onMounted(() => {
 
       <div class="glass-tile">
         <div class="glass-tile__top">
-          <span class="glass-tile__emoji">🎯</span>
+          <span class="glass-tile__icon"><Target class="h-[1em] w-[1em] shrink-0" /></span>
           <span class="glass-tile__label">最新比例</span>
         </div>
         <div class="glass-tile__value">{{ updateProgressText }}</div>
         <div class="glass-tile__hint">
           <template v-if="updateProgressSummary.linked">
-            🆕 {{ updateProgressSummary.latest }} · ⏳ {{ updateProgressSummary.behind }}
+            <Sparkles class="mr-1 inline-block h-[1em] w-[1em] align-[-0.125em]" /> {{ updateProgressSummary.latest }} · <Hourglass class="mr-1 inline-block h-[1em] w-[1em] align-[-0.125em]" /> {{ updateProgressSummary.behind }}
           </template>
           <template v-else>已关联 TMDB</template>
         </div>
@@ -397,8 +397,7 @@ onMounted(() => {
       <!-- Recent updates (span 2) -->
       <div class="glass-card lg:col-span-2">
         <div class="mb-3 flex items-center justify-between">
-          <h3 class="flex items-center gap-1.5 text-sm font-semibold text-[hsl(var(--foreground))]">
-            🔔 最近更新
+          <h3 class="flex items-center gap-1.5 text-sm font-semibold text-[hsl(var(--foreground))]"><Bell class="mr-1.5 inline-block h-[1em] w-[1em] align-[-0.125em]" /> 最近更新
           </h3>
           <button
             class="inline-flex items-center gap-0.5 text-xs font-medium text-[hsl(var(--primary))] hover:underline"
@@ -409,7 +408,7 @@ onMounted(() => {
         </div>
 
         <div v-if="!recentSuccesses.length" class="py-8 text-center text-sm text-[hsl(var(--muted-foreground))]">
-          🍿 暂无成功记录，运行一次任务后再查看
+          <Popcorn class="mr-1 inline-block h-[1em] w-[1em] align-[-0.125em]" /> 暂无成功记录，运行一次任务后再查看
         </div>
         <div v-else class="space-y-2">
           <div
@@ -418,7 +417,7 @@ onMounted(() => {
             class="flex items-center justify-between gap-3 rounded-xl bg-[hsl(var(--muted)/.4)] px-3 py-2.5"
           >
             <div class="flex min-w-0 items-center gap-2">
-              <span class="text-base">📺</span>
+              <span class="text-base"><Tv class="h-[1em] w-[1em] shrink-0" /></span>
               <span class="truncate text-sm font-medium text-[hsl(var(--foreground))]">{{ titleFromTask(item.task) }}</span>
             </div>
             <div class="flex flex-shrink-0 items-center gap-2 text-xs text-[hsl(var(--muted-foreground))]">
@@ -431,7 +430,7 @@ onMounted(() => {
         <!-- Failures -->
         <div v-if="failures.length" class="mt-3 rounded-xl border border-red-500/20 bg-red-500/5 p-3">
           <div class="mb-2 flex items-center justify-between">
-            <span class="text-xs font-semibold text-red-600 dark:text-red-400">⚠️ 近期失败 {{ failures.length }} 条</span>
+            <span class="text-xs font-semibold text-red-600 dark:text-red-400"><AlertTriangle class="mr-1 inline-block h-[1em] w-[1em] align-[-0.125em]" /> 近期失败 {{ failures.length }} 条</span>
             <button
               class="text-xs font-medium text-[hsl(var(--primary))] hover:underline"
               @click="router.push('/tasks')"
@@ -455,11 +454,11 @@ onMounted(() => {
       <!-- Upcoming -->
       <div class="glass-card">
         <div class="mb-3 flex items-center justify-between">
-          <h3 class="text-sm font-semibold text-[hsl(var(--foreground))]">🗓️ 即将播出</h3>
+          <h3 class="text-sm font-semibold text-[hsl(var(--foreground))]"><CalendarDays class="mr-1.5 inline-block h-[1em] w-[1em] align-[-0.125em]" /> 即将播出</h3>
           <span class="text-xs text-[hsl(var(--muted-foreground))]">7 天 · {{ upcomingAiring.length }} 部</span>
         </div>
         <div v-if="!upcomingAiring.length" class="py-8 text-center text-sm text-[hsl(var(--muted-foreground))]">
-          😴 未来 7 天暂无更新
+          <Moon class="mr-1 inline-block h-[1em] w-[1em] align-[-0.125em]" /> 未来 7 天暂无更新
         </div>
         <div v-else class="space-y-2">
           <div
@@ -485,7 +484,7 @@ onMounted(() => {
     <!-- Capacity overview -->
     <div class="glass-card">
       <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <h3 class="flex items-center gap-1.5 text-sm font-semibold text-[hsl(var(--foreground))]">💽 容量管理</h3>
+        <h3 class="flex items-center gap-1.5 text-sm font-semibold text-[hsl(var(--foreground))]"><HardDrive class="mr-1.5 inline-block h-[1em] w-[1em] align-[-0.125em]" /> 容量管理</h3>
         <div class="flex items-center gap-2 text-xs">
           <span
             class="rounded-full px-2 py-0.5 font-medium"
@@ -493,9 +492,9 @@ onMounted(() => {
               ? 'bg-red-500/15 text-red-600 dark:text-red-400'
               : 'bg-green-500/15 text-green-600 dark:text-green-400'"
           >
-            {{ warningCount ? `⚠️ 预警 ${warningCount}` : '✅ 无预警' }}
+            <component :is="warningCount ? AlertTriangle : CheckCircle2" class="mr-1 inline-block h-[1em] w-[1em] align-[-0.125em]" />{{ warningCount ? `预警 ${warningCount}` : '无预警' }}
           </span>
-          <span class="text-[hsl(var(--muted-foreground))]">🕐 {{ formatDateTime(capacityOverview?.updated_at) }}</span>
+          <span class="text-[hsl(var(--muted-foreground))]"><Clock class="mr-1 inline-block h-[1em] w-[1em] align-[-0.125em]" /> {{ formatDateTime(capacityOverview?.updated_at) }}</span>
           <button
             class="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[hsl(var(--muted))] text-[hsl(var(--muted-foreground))] transition hover:text-[hsl(var(--foreground))]"
             title="刷新容量"
@@ -507,7 +506,7 @@ onMounted(() => {
       </div>
 
       <div v-if="!capacityOverview" class="py-8 text-center text-sm text-[hsl(var(--muted-foreground))]">
-        📭 暂无容量数据，点击刷新后查看
+        <Inbox class="mr-1 inline-block h-[1em] w-[1em] align-[-0.125em]" /> 暂无容量数据，点击刷新后查看
       </div>
       <div v-else class="space-y-4">
         <!-- Total usage -->
@@ -529,15 +528,15 @@ onMounted(() => {
         <div class="grid grid-cols-3 gap-3">
           <div class="rounded-xl bg-[hsl(var(--muted)/.4)] px-3 py-2.5 text-center">
             <div class="text-lg font-bold text-[hsl(var(--foreground))]">{{ capacityOverview.summary.account_count }}</div>
-            <div class="text-[11px] text-[hsl(var(--muted-foreground))]">👤 账号总数</div>
+            <div class="text-[11px] text-[hsl(var(--muted-foreground))]"><User class="mr-1 inline-block h-[1em] w-[1em] align-[-0.125em]" /> 账号总数</div>
           </div>
           <div class="rounded-xl bg-[hsl(var(--muted)/.4)] px-3 py-2.5 text-center">
             <div class="text-lg font-bold text-[hsl(var(--foreground))]">{{ capacityOverview.summary.capacity_account_count }}</div>
-            <div class="text-[11px] text-[hsl(var(--muted-foreground))]">📊 支持容量</div>
+            <div class="text-[11px] text-[hsl(var(--muted-foreground))]"><BarChart3 class="mr-1 inline-block h-[1em] w-[1em] align-[-0.125em]" /> 支持容量</div>
           </div>
           <div class="rounded-xl bg-[hsl(var(--muted)/.4)] px-3 py-2.5 text-center">
             <div class="text-lg font-bold" :class="warningCount ? 'text-red-500' : 'text-[hsl(var(--foreground))]'">{{ warningCount }}</div>
-            <div class="text-[11px] text-[hsl(var(--muted-foreground))]">⚠️ 预警账号</div>
+            <div class="text-[11px] text-[hsl(var(--muted-foreground))]"><AlertTriangle class="mr-1 inline-block h-[1em] w-[1em] align-[-0.125em]" /> 预警账号</div>
           </div>
         </div>
 
@@ -589,7 +588,7 @@ onMounted(() => {
   align-items: center;
   gap: 0.4rem;
 }
-.glass-tile__emoji {
+.glass-tile__icon {
   font-size: 1rem;
   line-height: 1;
 }

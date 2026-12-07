@@ -3,7 +3,7 @@ import { computed, onMounted, reactive } from 'vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
-import { RefreshCw, Search, X, Trash2, Eraser, MemoryStick, Loader2 } from 'lucide-vue-next'
+import { RefreshCw, Search, X, Trash2, Eraser, MemoryStick, Loader2, Link } from 'lucide-vue-next'
 import { useToast } from '@/composables/useToast'
 import {
   clearInvalidShareLinks,
@@ -227,7 +227,7 @@ onMounted(() => {
     <!-- Header -->
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div>
-        <h3 class="text-base font-semibold text-[hsl(var(--foreground))]">🔗 分享链接缓存</h3>
+        <h3 class="text-base font-semibold text-[hsl(var(--foreground))]"><Link class="mr-1.5 inline-block h-[1em] w-[1em] align-[-0.125em]" /> 分享链接缓存</h3>
         <p class="mt-0.5 text-sm text-[hsl(var(--muted-foreground))]">分享预览批量缓存与永久异常 shareurl 管理。</p>
       </div>
       <Button

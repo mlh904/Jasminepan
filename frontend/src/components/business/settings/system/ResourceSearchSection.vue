@@ -55,7 +55,7 @@ function saveSource(key: ResourceSearchSourceKey) {
   <div class="mx-auto max-w-3xl space-y-6">
     <div class="flex items-center justify-between">
       <div>
-        <h2 class="text-base font-semibold text-[hsl(var(--foreground))]">🔎 资源搜索</h2>
+        <h2 class="text-base font-semibold text-[hsl(var(--foreground))]"><Search class="mr-1.5 inline-block h-[1em] w-[1em] align-[-0.125em]" /> 资源搜索</h2>
         <p class="mt-0.5 text-xs text-[hsl(var(--muted-foreground))]">配置资源搜索来源与服务端点</p>
       </div>
       <Button variant="outline" size="sm" @click="refetch()">

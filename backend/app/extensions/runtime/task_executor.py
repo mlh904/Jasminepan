@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import traceback
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -45,7 +46,83 @@ from app.services.task_share_links import (
 SHARE_LINK_STAGES = {"share_parse", "get_stoken", "fetch_share_items"}
 
 
+
 logger = logging.getLogger(__name__)
+
+_EPISODE_LABEL_RE = re.compile(r"S(\d+)E(\d+)", re.IGNORECASE)
+
+
+def _parse_min_episode(value):
+    """仅转存此集之后：把 extra 里的集数归一化为 int，没有/非法时返回 None。"""
+    if value is None or value is False or isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value if value >= 1 else None
+    if isinstance(value, float) and value.is_integer():
+        return int(value) if value >= 1 else None
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return None
+        try:
+            parsed = int(text)
+        except ValueError:
+            return None
+        return parsed if parsed >= 1 else None
+    return None
+
+
+def _parse_auto_delete_on_complete(value):
+    if isinstance(value, str):
+        return value.strip().lower() in {"1", "true", "yes", "on"}
+    return bool(value)
+
+
+def _drama_min_episode(task_data):
+    if not isinstance(task_data, dict):
+        return None
+    parsed = _parse_min_episode(task_data.get("tmdb_min_episode"))
+    if parsed is not None:
+        return parsed
+    extra = task_data.get("extra") or {}
+    if not isinstance(extra, dict):
+        return None
+    for key in ("min_episode", "from_episode", "tmdb_min_episode", "start_episode"):
+        parsed = _parse_min_episode(extra.get(key))
+        if parsed is not None:
+            return parsed
+    return None
+
+
+def _drama_auto_delete_on_complete(task_data):
+    if not isinstance(task_data, dict):
+        return False
+    extra = task_data.get("extra") or {}
+    if isinstance(extra, dict) and "auto_delete_on_complete" in extra:
+        return _parse_auto_delete_on_complete(extra.get("auto_delete_on_complete"))
+    return _parse_auto_delete_on_complete(task_data.get("tmdb_auto_delete_on_complete"))
+
+
+def _completed_episodes_from_task_data(task_data):
+    """已成功转存的集：快照 successful_transfers_json 为凭证，并集旧的 transferred_history。"""
+    episodes = set()
+    if not isinstance(task_data, dict):
+        return episodes
+    for item in task_data.get("tmdb_successful_transfers") or []:
+        try:
+            if isinstance(item, dict):
+                episodes.add((int(item.get("season")), int(item.get("episode"))))
+            else:
+                episodes.add((int(item[0]), int(item[1])))
+        except (TypeError, ValueError, IndexError, KeyError):
+            continue
+    for name in task_data.get("transferred_history") or []:
+        for match in _EPISODE_LABEL_RE.finditer(str(name)):
+            try:
+                episodes.add((int(match.group(1)), int(match.group(2))))
+            except ValueError:
+                continue
+    return episodes
 
 
 def _tmdb_episodes_airing_on(details: dict[str, Any] | None, air_date: date) -> list[tuple[int, int]]:
@@ -323,6 +400,113 @@ class TaskExecutor:
         reason = f"快照已记录 {today} {labels} 转存成功，本轮跳过"
         log.line(f"快照检查：{reason}（文件被移走也不影响，快照即凭证）")
         return reason
+
+    def _tmdb_completion_info(self, task_data):
+        """返回 (status, target_season, target_episode)，取不到时对应项为 None。"""
+        try:
+            tmdb_id = int(task_data.get("tmdb_id") or 0)
+        except (TypeError, ValueError):
+            tmdb_id = 0
+        media_type = str(task_data.get("tmdb_media_type") or "").strip().lower()
+        if tmdb_id <= 0 or media_type != "tv":
+            return (None, None, None)
+        payload = None
+        status = None
+        def _load(db):
+            from app.models.tmdb_media_cache import TMDBMediaCache
+            row = db.query(TMDBMediaCache).filter(TMDBMediaCache.tmdb_id == tmdb_id, TMDBMediaCache.media_type == media_type).first()
+            if row is None:
+                return None
+            try:
+                data = json.loads(getattr(row, "payload_json", None) or "{}")
+            except Exception:
+                data = {}
+            return (str(getattr(row, "status", "") or ""), data if isinstance(data, dict) else {})
+        try:
+            loaded = self._read_with_session(_load)
+        except Exception:
+            loaded = None
+        if loaded:
+            status, payload = loaded
+        if not payload:
+            detail = task_data.get("tmdb_run_detail")
+            if isinstance(detail, dict):
+                inner = detail.get("detail") if isinstance(detail.get("detail"), dict) else detail
+                if isinstance(inner, dict):
+                    payload = inner
+                    status = str(inner.get("status") or status or "")
+        if not isinstance(payload, dict) or not payload:
+            return (status or None, None, None)
+        status = str(payload.get("status") or status or "").strip()
+        last = payload.get("last_episode_to_air") or {}
+        last_season = last.get("season_number") if isinstance(last, dict) else None
+        last_episode = last.get("episode_number") if isinstance(last, dict) else None
+        extra = task_data.get("extra") or {}
+        resource_season = None
+        if isinstance(extra, dict) and extra.get("resource_season") is not None:
+            try:
+                resource_season = int(extra.get("resource_season"))
+            except (TypeError, ValueError):
+                resource_season = None
+        seasons = payload.get("seasons") or []
+        def _episode_count(season_number):
+            for item in seasons:
+                if not isinstance(item, dict):
+                    continue
+                try:
+                    if int(item.get("season_number")) == season_number:
+                        return int(item.get("episode_count"))
+                except (TypeError, ValueError):
+                    continue
+            return None
+        if resource_season is not None:
+            if last_season is not None and int(last_season) == resource_season and last_episode is not None:
+                return (status or None, int(last_season), int(last_episode))
+            return (status or None, resource_season, _episode_count(resource_season))
+        if last_season is None or last_episode is None:
+            return (status or None, None, None)
+        return (status or None, int(last_season), int(last_episode))
+
+    def _maybe_auto_delete_completed_drama_task(self, *, task, task_data, log, has_new_files, persist_execution):
+        """订阅完成后自动删除：仅在勾选且确实完成时删，先记一条日志再删。"""
+        try:
+            if not persist_execution:
+                return False
+            if str(task_data.get("task_type") or "") != "drama":
+                return False
+            if not _drama_auto_delete_on_complete(task_data):
+                return False
+            task_id = int(getattr(task, "id", 0) or 0)
+            if task_id <= 0:
+                return False
+            media_type = str(task_data.get("tmdb_media_type") or getattr(task, "tmdb_media_type", "") or "").strip().lower()
+            task_name = str(task_data.get("taskname") or getattr(task, "taskname", "") or "").strip()
+            completed = _completed_episodes_from_task_data(task_data)
+            if media_type == "movie":
+                if not has_new_files and not task_data.get("transferred_history"):
+                    return False
+                reason = "电影已转存完成"
+            else:
+                status, target_season, target_episode = self._tmdb_completion_info(task_data)
+                if status not in {"Ended", "Canceled"}:
+                    return False
+                if target_season is None or target_episode is None:
+                    return False
+                max_episode = max((ep for (season, ep) in completed if season == target_season), default=None)
+                if max_episode is None or max_episode < target_episode:
+                    return False
+                reason = f"剧集已完结（{status}）且已追至最新集 S{target_season:02d}E{target_episode:02d}"
+            log.line(f"订阅完成自动删除：{reason}，自动移除本任务「{task_name}」")
+            logger.info("订阅完成自动删除任务 task_id=%s taskname=%s reason=%s", task_id, task_name, reason)
+            def _delete(db):
+                db.query(Task).filter(Task.id == task_id).delete(synchronize_session=False)
+                return True
+            self._write_with_session(_delete)
+            task_data["auto_deleted_on_complete"] = True
+            return True
+        except Exception:
+            logger.exception("订阅完成自动删除检查失败 task_id=%s", getattr(task, "id", None))
+            return False
 
     def _record_snapshot_successful_transfers(self, *, task, task_data, tree, log) -> None:
         """转存成功后把本轮实际保存的文件记进快照（只记成功的集）。"""
@@ -767,58 +951,73 @@ class TaskExecutor:
             task_data["tmdb_transfer_scope"] = requested_transfer_scope or None
             task_data["tmdb_transfer_scope_explicit"] = transfer_scope_explicit
             task_data["tmdb_today_episode_filter"] = today_episode_filter
-            tmdb_id = int(task_data.get("tmdb_id") or 0)
-            tmdb_media_type = str(task_data.get("tmdb_media_type") or "").strip().lower()
-            task_data["tmdb_configured"] = False
-            task_data["tmdb_update_weekdays"] = []
-            task_data["tmdb_episode_weekdays"] = []
-            tmdb_today = datetime.now(ZoneInfo("Asia/Shanghai")).date() if today_episode_filter else None
-            if today_episode_filter:
-                task_data["tmdb_today_episode_date"] = tmdb_today.isoformat()
-                task_data["tmdb_today_episodes"] = []
-            if (runweek_mode == "auto" or today_episode_filter) and tmdb_id > 0 and tmdb_media_type == "tv":
-                try:
-                    from app.services.tmdb_cache import get_tmdb_detail_cached
-
-                    configured, detail, update_weekdays, episode_weekdays, _row = self._write_with_session(
-                        lambda db: get_tmdb_detail_cached(db, media_type="tv", tmdb_id=tmdb_id, force_refresh=True)
-                    )
-                    task_data["tmdb_configured"] = bool(configured)
-                    task_data["tmdb_update_weekdays"] = update_weekdays or []
-                    task_data["tmdb_episode_weekdays"] = episode_weekdays or []
-                    if today_episode_filter and tmdb_today is not None:
-                        task_data["tmdb_today_episodes"] = _tmdb_episodes_airing_on(detail, tmdb_today)
-                    task_data["_tmdb_run_detail"] = detail if isinstance(detail, dict) else None
-                except Exception:
-                    task_data["tmdb_configured"] = False
-                    task_data["tmdb_update_weekdays"] = []
-                    task_data["tmdb_episode_weekdays"] = []
-                    if today_episode_filter:
-                        task_data["tmdb_today_episodes"] = []
-
-            if transfer_scope_explicit:
-                label = "只转 TMDB 当天更新集" if requested_transfer_scope == "today" else "转存全部未转存的集"
-                log.line(f"转存范围: {label}")
-            elif runweek_mode == "auto":
-                log.line("转存范围: 沿用旧任务自动模式（只转 TMDB 当天更新集）")
+        task_data["tmdb_min_episode"] = _drama_min_episode(task_data)
+        task_data["tmdb_auto_delete_on_complete"] = _drama_auto_delete_on_complete(task_data)
+        if task_data["tmdb_min_episode"] is not None:
+            log.line(f"仅转存此集之后：从第 {task_data['tmdb_min_episode']} 集开始，之前的集不转存")
+        try:
+            _task_uid_for_snapshot = str(task_data.get("task_uid") or getattr(task, "task_uid", "") or "")
+            if _task_uid_for_snapshot:
+                _successful = self._read_with_session(lambda db: get_successful_transfers(db, _task_uid_for_snapshot))
+                task_data["tmdb_successful_transfers"] = [[int(item.get("season")), int(item.get("episode"))] for item in _successful if isinstance(item, dict) and item.get("season") is not None and item.get("episode") is not None]
             else:
-                log.line("转存范围: 沿用旧任务手动筛选行为")
+                task_data["tmdb_successful_transfers"] = []
+        except Exception:
+            logger.warning("加载快照成功转存记录失败 task_uid=%s", task_data.get("task_uid"), exc_info=True)
+            task_data["tmdb_successful_transfers"] = []
+        tmdb_id = int(task_data.get("tmdb_id") or 0)
+        tmdb_media_type = str(task_data.get("tmdb_media_type") or "").strip().lower()
+        task_data["tmdb_configured"] = False
+        task_data["tmdb_update_weekdays"] = []
+        task_data["tmdb_episode_weekdays"] = []
+        tmdb_today = datetime.now(ZoneInfo("Asia/Shanghai")).date() if today_episode_filter else None
+        if today_episode_filter:
+            task_data["tmdb_today_episode_date"] = tmdb_today.isoformat()
+            task_data["tmdb_today_episodes"] = []
+        if (runweek_mode == "auto" or today_episode_filter) and tmdb_id > 0 and tmdb_media_type == "tv":
+            try:
+                from app.services.tmdb_cache import get_tmdb_detail_cached
 
-            if task_data.get("tmdb_today_episode_filter"):
-                today_episodes = task_data.get("tmdb_today_episodes") or []
-                if today_episodes:
-                    labels = ", ".join(f"S{season:02d}E{episode:02d}" for season, episode in today_episodes)
-                    filter_label = "自动更新集数筛选" if runweek_mode == "auto" else "转存范围集数筛选"
-                    log.line(f"{filter_label}: 中国日期 {task_data['tmdb_today_episode_date']}，仅允许 {labels}")
-                else:
-                    log.line(
-                        f"转存范围集数筛选: 中国日期 {task_data['tmdb_today_episode_date']}，TMDB 未返回当天集数；本轮不会转存其他集"
-                    )
+                configured, detail, update_weekdays, episode_weekdays, _row = self._write_with_session(
+                    lambda db: get_tmdb_detail_cached(db, media_type="tv", tmdb_id=tmdb_id, force_refresh=True)
+                )
+                task_data["tmdb_configured"] = bool(configured)
+                task_data["tmdb_update_weekdays"] = update_weekdays or []
+                task_data["tmdb_episode_weekdays"] = episode_weekdays or []
+                if today_episode_filter and tmdb_today is not None:
+                    task_data["tmdb_today_episodes"] = _tmdb_episodes_airing_on(detail, tmdb_today)
+                task_data["_tmdb_run_detail"] = detail if isinstance(detail, dict) else None
+            except Exception:
+                task_data["tmdb_configured"] = False
+                task_data["tmdb_update_weekdays"] = []
+                task_data["tmdb_episode_weekdays"] = []
+                if today_episode_filter:
+                    task_data["tmdb_today_episodes"] = []
 
-            # 前置调度检查：不满足调度条件时直接跳过，不再初始化账号/插件/适配器
-            log.set_stage("validate_schedule")
-            log.section("验证调度条件")
-            schedule_skip_reason = evaluate_drama_schedule_skip_reason(task_data, line=log.line)
+        if transfer_scope_explicit:
+            label = "只转 TMDB 当天更新集" if requested_transfer_scope == "today" else "转存全部未转存的集"
+            log.line(f"转存范围: {label}")
+        elif runweek_mode == "auto":
+            log.line("转存范围: 沿用旧任务自动模式（只转 TMDB 当天更新集）")
+        else:
+            log.line("转存范围: 沿用旧任务手动筛选行为")
+
+        if task_data.get("tmdb_today_episode_filter"):
+            today_episodes = task_data.get("tmdb_today_episodes") or []
+            if today_episodes:
+                labels = ", ".join(f"S{season:02d}E{episode:02d}" for season, episode in today_episodes)
+                filter_label = "自动更新集数筛选" if runweek_mode == "auto" else "转存范围集数筛选"
+                log.line(f"{filter_label}: 中国日期 {task_data['tmdb_today_episode_date']}，仅允许 {labels}")
+            else:
+                log.line(
+                    f"转存范围集数筛选: 中国日期 {task_data['tmdb_today_episode_date']}，TMDB 未返回当天集数；本轮不会转存其他集"
+                )
+
+        # 前置调度检查：不满足调度条件时直接跳过，不再初始化账号/插件/适配器
+        schedule_skip_reason = None  # 兜底初始值：所有分支下都已定义，避免 UnboundLocalError
+        log.set_stage("validate_schedule")
+        log.section("验证调度条件")
+        schedule_skip_reason = evaluate_drama_schedule_skip_reason(task_data, line=log.line)
         if not schedule_skip_reason:
             # 快照凭证优先于目标目录现状：今天这集已成功就整轮跳过，
             # 不再初始化账号/插件/适配器，不检测分享链接。
@@ -1147,6 +1346,7 @@ class TaskExecutor:
                         str(exc),
                     )
                     log.line(f"WARN: ls_dir 缓存增量刷新触发失败 err={str(exc).strip() or type(exc).__name__}")
+            self._maybe_auto_delete_completed_drama_task(task=task, task_data=task_data, log=log, has_new_files=has_new_files, persist_execution=persist_execution)
             log.set_stage("end")
             log.section("程序结束")
             finished_at_local = datetime.now()

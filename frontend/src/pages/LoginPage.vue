@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { LogIn, Eye, EyeOff } from 'lucide-vue-next'
+import { LogIn, Eye, EyeOff, Hand } from 'lucide-vue-next'
 
 import { useAuthStore } from '@/stores/auth'
 import { Card, CardContent, CardFooter, CardHeader } from '@/components/ui/card'
@@ -64,8 +64,7 @@ async function handleLogin() {
       <!-- Login Card -->
       <Card class="glass-card border-0 p-0 shadow-xl">
         <CardHeader class="pb-4">
-          <h2 class="text-center text-lg font-semibold" style="color: hsl(var(--foreground))">
-            👋 欢迎回来
+          <h2 class="text-center text-lg font-semibold" style="color: hsl(var(--foreground))"><Hand class="mr-1.5 inline-block h-[1em] w-[1em] align-[-0.125em]" /> 欢迎回来
           </h2>
         </CardHeader>
 

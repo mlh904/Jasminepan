@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/vue-query'
-import { UserPlus, Users, Shield, ShieldCheck, Search, UserCircle, CheckSquare } from 'lucide-vue-next'
+import { UserPlus, Users, Shield, ShieldCheck, Search, UserCircle, CheckSquare, CheckCircle2, User } from 'lucide-vue-next'
 
 import {
   fetchUsers,
@@ -241,7 +241,7 @@ function getUserInitial(name: string) {
     <!-- Header -->
     <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
       <div>
-        <h1 class="text-2xl font-bold" style="color: hsl(var(--foreground))">👥 用户管理</h1>
+        <h1 class="text-2xl font-bold" style="color: hsl(var(--foreground))"><Users class="mr-1.5 inline-block h-[1em] w-[1em] align-[-0.125em]" /> 用户管理</h1>
         <p class="mt-1 text-sm" style="color: hsl(var(--muted-foreground))">
           管理系统用户及其权限
         </p>
@@ -256,21 +256,21 @@ function getUserInitial(name: string) {
     <div class="grid grid-cols-3 gap-3">
       <div class="glass-tile">
         <div class="glass-tile__top">
-          <span class="glass-tile__emoji">👤</span>
+          <span class="glass-tile__icon"><User class="h-[1em] w-[1em] shrink-0" /></span>
           <span class="glass-tile__label">用户总数</span>
         </div>
         <div class="glass-tile__value">{{ total }}</div>
       </div>
       <div class="glass-tile">
         <div class="glass-tile__top">
-          <span class="glass-tile__emoji">✅</span>
+          <span class="glass-tile__icon"><CheckCircle2 class="h-[1em] w-[1em] shrink-0" /></span>
           <span class="glass-tile__label">已启用</span>
         </div>
         <div class="glass-tile__value">{{ activeUserCount }}</div>
       </div>
       <div class="glass-tile">
         <div class="glass-tile__top">
-          <span class="glass-tile__emoji">🛡️</span>
+          <span class="glass-tile__icon"><Shield class="h-[1em] w-[1em] shrink-0" /></span>
           <span class="glass-tile__label">角色数</span>
         </div>
         <div class="glass-tile__value">{{ roles.length }}</div>

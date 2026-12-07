@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue'
 import type { TaskItem } from '@/types/tasks'
 import type { ResolvedTaskAccount } from '@/utils/taskAccount'
 import { getDriveTypeLabel } from '@/utils/driveType'
-import { Play, Pencil, Trash2, Power, Link2, FolderClosed, History, ShieldAlert, Camera, ImageOff } from 'lucide-vue-next'
+import { Play, Pencil, Trash2, Power, Link2, FolderClosed, History, ShieldAlert, Camera, ImageOff, Star } from 'lucide-vue-next'
 
 const props = defineProps<{
   task: TaskItem
@@ -117,6 +117,13 @@ const progress = computed(() => {
 })
 
 /** 进度悬浮详情：已存 / 最新 / 快照时间 / 失败原因 */
+const minEpisode = computed(() => {
+  const raw = (props.task.extra as any)?.min_episode ?? (props.task.extra as any)?.from_episode ?? (props.task.extra as any)?.tmdb_min_episode
+  const parsed = Number(raw)
+  return Number.isInteger(parsed) && parsed >= 1 ? parsed : null
+})
+const minEpisodeLabel = computed(() => (minEpisode.value ? `仅转存第 ${minEpisode.value} 集之后` : ''))
+const autoDeleteOnComplete = computed(() => Boolean((props.task.extra as any)?.auto_delete_on_complete))
 const progressTitle = computed(() => {
   const p = progress.value
   if (!p) return ''
@@ -182,14 +189,14 @@ const weekdayLabels = computed(() =>
 const resourceCount = computed(() =>
   props.task.shareurls?.length ? props.task.shareurls.length : props.task.shareurl ? 1 : 0,
 )
-const metaLine = computed(() => {
-  const parts: string[] = []
-  if (props.task.tmdb_year) parts.push(String(props.task.tmdb_year))
+const metaSegments = computed(() => {
+  const segments: { text: string; star?: boolean }[] = []
+  if (props.task.tmdb_year) segments.push({ text: String(props.task.tmdb_year) })
   const genres = (props.task.tmdb_genres ?? []).filter(Boolean).slice(0, 3)
-  if (genres.length) parts.push(genres.join(' / '))
-  if (typeof props.task.tmdb_vote_average === 'number') parts.push(`★ ${props.task.tmdb_vote_average.toFixed(1)}`)
-  if (resourceCount.value) parts.push(`资源 ${resourceCount.value} 条`)
-  return parts.join(' · ')
+  if (genres.length) segments.push({ text: genres.join(' / ') })
+  if (typeof props.task.tmdb_vote_average === 'number') segments.push({ text: props.task.tmdb_vote_average.toFixed(1), star: true })
+  if (resourceCount.value) segments.push({ text: `资源 ${resourceCount.value} 条` })
+  return segments
 })
 const syncCount = computed(() => (props.task.sync_task_uids || []).length)
 </script>
@@ -211,7 +218,7 @@ const syncCount = computed(() => (props.task.sync_task_uids || []).length)
           <span v-if="airStatusLabel" class="pill" :class="isEnded ? 'pill--teal' : 'pill--info'">{{ airStatusLabel }}</span>
           <span class="pill" :class="`pill--${statusTone}`">{{ statusLabel }}</span>
         </div>
-        <p v-if="metaLine" class="drama-card__meta-line">{{ metaLine }}</p>
+        <p v-if="metaSegments.length" class="drama-card__meta-line"><template v-for="(segment, index) in metaSegments" :key="index"><template v-if="index"> · </template><Star v-if="segment.star" class="mr-0.5 inline-block h-[1em] w-[1em] align-[-0.125em]" />{{ segment.text }}</template></p>
         <p v-if="weekdayLabels" class="drama-card__airdays">播出：{{ weekdayLabels }}</p>
     </div>
   </header>
@@ -270,6 +277,10 @@ const syncCount = computed(() => (props.task.sync_task_uids || []).length)
       </div>
     </div>
 
+<div v-if="minEpisodeLabel || autoDeleteOnComplete" class="drama-card__meta">
+  <span v-if="minEpisodeLabel" class="pill">{{ minEpisodeLabel }}</span>
+  <span v-if="autoDeleteOnComplete" class="pill">订阅完成后自动删除</span>
+</div>
     <!-- 最近执行 + 操作 -->
     <footer class="drama-card__foot">
       <span class="drama-card__exec" :class="`drama-card__exec--${lastExecTone}`" :title="lastExecTitle">

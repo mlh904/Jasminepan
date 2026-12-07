@@ -1,10 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick, type Component } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import {
-  Rocket, Home, Search, Film, RefreshCw, HardDrive, Globe, Settings,
-  Clapperboard, PartyPopper, ChevronLeft, ChevronRight, X, ArrowRight, Check,
-} from 'lucide-vue-next'
+import { Rocket, Home, Search, Film, RefreshCw, HardDrive, Globe, Settings, Clapperboard, PartyPopper, ChevronLeft, ChevronRight, X, ArrowRight, Check, Lightbulb } from 'lucide-vue-next'
 
 import { useOnboarding } from '@/composables/useOnboarding'
 
@@ -15,7 +12,6 @@ const { isOpen, stepIndex, maybeAutoStart, next, prev, skip } = useOnboarding()
 type TourStep = {
   key: string
   icon: Component
-  emoji: string
   title: string
   desc: string
   bullets?: string[]
@@ -35,7 +31,6 @@ const steps: TourStep[] = [
   {
     key: 'welcome',
     icon: Rocket,
-    emoji: '🚀',
     title: '欢迎使用 Jasminepan',
     desc: '这是一套「网盘自动追剧 + 转存 + 同步 + 302 直链」一体化系统。接下来会依次高亮左侧菜单，带你认识每个页面的作用与开始前的关键配置。',
     bullets: [
@@ -47,7 +42,6 @@ const steps: TourStep[] = [
   {
     key: 'home',
     icon: Home,
-    emoji: '🏠',
     title: '追剧首页',
     desc: '追剧总览大盘：集中查看所有追剧任务的更新进度、最近入库剧集与运行状态，一眼掌握全局。',
     target: 'nav-home',
@@ -56,7 +50,6 @@ const steps: TourStep[] = [
   {
     key: 'discover',
     icon: Search,
-    emoji: '🔍',
     title: '影视发现',
     desc: '浏览 TMDB / 豆瓣的热门影视，找到想追的剧后可一键创建追剧任务并自动关联刮削信息。',
     target: 'nav-discover',
@@ -66,7 +59,6 @@ const steps: TourStep[] = [
   {
     key: 'tasks',
     icon: Film,
-    emoji: '🎬',
     title: '追剧任务',
     desc: '系统的核心：为每部剧配置分享链接与保存目录，系统定时检查更新、转存新集、按规则重命名并生成 STRM。',
     target: 'nav-tasks',
@@ -75,7 +67,6 @@ const steps: TourStep[] = [
   {
     key: 'sync',
     icon: RefreshCw,
-    emoji: '🔄',
     title: '同步',
     desc: '在网盘目录之间做同步 / 复制流水线（支持 dl302 秒传），可与追剧任务联动分发入库内容。',
     target: 'nav-sync',
@@ -84,7 +75,6 @@ const steps: TourStep[] = [
   {
     key: 'drives',
     icon: HardDrive,
-    emoji: '💾',
     title: '网盘账号',
     desc: '添加并管理网盘账号（夸克 / UC / 115 / 天翼 / 阿里 / 移动云盘等）。这是所有功能的前提，请先配置好账号。',
     target: 'nav-drives',
@@ -94,7 +84,6 @@ const steps: TourStep[] = [
   {
     key: 'dl302',
     icon: Globe,
-    emoji: '🌐',
     title: '302 代理',
     desc: '为播放 / 下载提供 302 直链代理与负载均衡，配合 STRM 可让播放器直连网盘资源。',
     target: 'nav-dl302',
@@ -103,7 +92,6 @@ const steps: TourStep[] = [
   {
     key: 'settings',
     icon: Settings,
-    emoji: '⚙️',
     title: '设置中心',
     desc: '集中配置系统各项能力：插件、通知、TMDB、重命名规则、转存、资源搜索、OpenList、缓存、审计日志。',
     target: 'nav-settings',
@@ -112,7 +100,6 @@ const steps: TourStep[] = [
   {
     key: 'tmdb',
     icon: Clapperboard,
-    emoji: '🔑',
     title: '第一步：配置 TMDB Key',
     desc: '已为你打开「设置 → TMDB 设置」。影视发现与追剧刮削都依赖 TMDB，请在高亮的输入框填入你的 API Key 并保存。',
     target: 'tmdb-api-key',
@@ -123,7 +110,6 @@ const steps: TourStep[] = [
   {
     key: 'done',
     icon: PartyPopper,
-    emoji: '🎉',
     title: '开始使用',
     desc: '记住这份「快速开始清单」，跑通第一部剧只需三步：',
     bullets: [
@@ -378,7 +364,7 @@ watch([isOpen, stepIndex], ([open]) => {
                 <component :is="current.icon" class="h-5 w-5" style="color: hsl(var(--primary))" />
               </div>
               <h2 class="text-base font-bold tracking-tight" style="color: hsl(var(--foreground))">
-                {{ current.emoji }} {{ current.title }}
+                <component :is="current.icon" class="mr-2 inline-block h-[1em] w-[1em] align-[-0.125em]" /> {{ current.title }}
               </h2>
             </div>
 
@@ -403,7 +389,7 @@ watch([isOpen, stepIndex], ([open]) => {
               class="mt-3 rounded-md px-3 py-2 text-xs"
               style="background: hsl(var(--muted)); color: hsl(var(--muted-foreground))"
             >
-              💡 {{ current.tip }}
+              <Lightbulb class="mr-1 inline-block h-[1em] w-[1em] align-[-0.125em]" /> {{ current.tip }}
             </div>
 
             <button

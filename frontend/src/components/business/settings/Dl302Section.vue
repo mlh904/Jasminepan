@@ -14,24 +14,7 @@ import {
   AlertDialogDescription,
   AlertDialogCancel,
 } from '@/components/ui/alert-dialog'
-import {
-  Save,
-  FolderOutput,
-  Play,
-  Pause,
-  XCircle,
-  RefreshCw,
-  Zap,
-  ListChecks,
-  Database,
-  Server,
-  Globe,
-  FileCode2,
-  HardDrive,
-  Plus,
-  Trash2,
-  BookOpen,
-} from 'lucide-vue-next'
+import { Save, FolderOutput, Play, Pause, XCircle, RefreshCw, Zap, ListChecks, Database, Server, Globe, FileCode2, HardDrive, Plus, Trash2, BookOpen, Link, Settings, FileText, Satellite } from 'lucide-vue-next'
 import {
   fetchDL302SupportedDrivers,
   fetchDL302Config,
@@ -464,7 +447,7 @@ onBeforeUnmount(stopPoller)
     <!-- Header -->
     <div class="mb-5 flex flex-wrap items-center justify-between gap-3">
       <div>
-        <h2 class="text-xl font-bold text-[hsl(var(--foreground))]">🌐 302 代理</h2>
+        <h2 class="text-xl font-bold text-[hsl(var(--foreground))]"><Globe class="mr-1.5 inline-block h-[1em] w-[1em] align-[-0.125em]" /> 302 代理</h2>
         <p class="mt-0.5 text-sm text-[hsl(var(--muted-foreground))]">DL302 直连 / 反代、CAS 秒传与 STRM 生成</p>
       </div>
       <Button variant="outline" size="sm" :disabled="loading" @click="loadPage">
@@ -747,28 +730,28 @@ onBeforeUnmount(stopPoller)
         <div class="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <div class="glass-tile">
             <div class="glass-tile__top">
-              <span class="glass-tile__emoji">📡</span>
+              <span class="glass-tile__icon"><Satellite class="h-[1em] w-[1em] shrink-0" /></span>
               <span class="glass-tile__label">生成状态</span>
             </div>
             <div class="glass-tile__value" :class="strmSummary.enabled ? 'text-green-600 dark:text-green-400' : ''">{{ strmSummary.enabled ? '开启' : '关闭' }}</div>
           </div>
           <div class="glass-tile">
             <div class="glass-tile__top">
-              <span class="glass-tile__emoji">⚙️</span>
+              <span class="glass-tile__icon"><Settings class="h-[1em] w-[1em] shrink-0" /></span>
               <span class="glass-tile__label">生成模式</span>
             </div>
             <div class="glass-tile__value">{{ strmSummary.mode === 'independent' ? '独立' : '自动' }}</div>
           </div>
           <div class="glass-tile">
             <div class="glass-tile__top">
-              <span class="glass-tile__emoji">🔗</span>
+              <span class="glass-tile__icon"><Link class="h-[1em] w-[1em] shrink-0" /></span>
               <span class="glass-tile__label">可参与账号</span>
             </div>
             <div class="glass-tile__value">{{ strmSummary.path_ready_account_count }} <span class="text-sm font-normal text-[hsl(var(--muted-foreground))]">/ {{ strmSummary.source_account_count }}</span></div>
           </div>
           <div class="glass-tile">
             <div class="glass-tile__top">
-              <span class="glass-tile__emoji">📄</span>
+              <span class="glass-tile__icon"><FileText class="h-[1em] w-[1em] shrink-0" /></span>
               <span class="glass-tile__label">已生成文件</span>
             </div>
             <div class="glass-tile__value">{{ strmSummary.generated_file_count }}</div>

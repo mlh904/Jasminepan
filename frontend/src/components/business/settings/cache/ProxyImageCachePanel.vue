@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { RefreshCw, Eraser, Trash2, Loader2 } from 'lucide-vue-next'
+import { RefreshCw, Eraser, Trash2, Loader2, Image } from 'lucide-vue-next'
 import { useToast } from '@/composables/useToast'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { clearProxyImageCache, fetchProxyImageCacheStats, purgeProxyImageCache } from '@/api/proxyImageCache'
@@ -84,7 +84,7 @@ const rows = computed(() => {
     <!-- Header -->
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div>
-        <h3 class="text-base font-semibold text-[hsl(var(--foreground))]">🖼️ 代理图片缓存</h3>
+        <h3 class="text-base font-semibold text-[hsl(var(--foreground))]"><Image class="mr-1.5 inline-block h-[1em] w-[1em] align-[-0.125em]" /> 代理图片缓存</h3>
         <p class="mt-0.5 text-sm text-[hsl(var(--muted-foreground))]">影视发现海报/图片代理的本地磁盘缓存。</p>
       </div>
       <div class="flex items-center gap-2">

@@ -50,7 +50,7 @@ async function save() {
 
 <template>
   <div class="mx-auto max-w-3xl space-y-6">
-    <SettingCard title="🔀 转存设置" description="转存 / CAS 复制相关的全局行为配置" :icon="ArrowLeftRight">
+    <SettingCard title=" 转存设置" description="转存 / CAS 复制相关的全局行为配置" :icon="ArrowLeftRight">
       <div v-if="loading" class="flex items-center gap-2 text-sm text-[hsl(var(--muted-foreground))]">
         <Loader2 class="h-4 w-4 animate-spin" /> 加载中...
       </div>

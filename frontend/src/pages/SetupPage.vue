@@ -1,10 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import {
-  UserPlus, HardDrive, PartyPopper,
-  ChevronRight, Check, SkipForward, Eye, EyeOff,
-} from 'lucide-vue-next'
+import { UserPlus, HardDrive, PartyPopper, ChevronRight, Check, SkipForward, Eye, EyeOff, User, Rocket } from 'lucide-vue-next'
 
 import { initAdmin } from '@/api/setup'
 import { createDriveAccount, fetchDriveTypes } from '@/api/extensions'
@@ -205,7 +202,7 @@ onMounted(async () => {
         <h1 class="text-xl font-bold tracking-tight" style="color: hsl(var(--foreground))">
           Jasminepan
         </h1>
-        <p class="mt-1 text-sm" style="color: hsl(var(--muted-foreground))">🚀 初始化向导</p>
+        <p class="mt-1 text-sm" style="color: hsl(var(--muted-foreground))"><Rocket class="mr-1 inline-block h-[1em] w-[1em] align-[-0.125em]" /> 初始化向导</p>
       </div>
 
       <!-- Step Indicator -->
@@ -252,7 +249,7 @@ onMounted(async () => {
           <!-- Step 1: Create Admin -->
           <div v-if="currentStep === 1" class="space-y-4">
             <div class="text-center">
-              <h2 class="text-lg font-semibold" style="color: hsl(var(--foreground))">👤 创建管理员账号</h2>
+              <h2 class="text-lg font-semibold" style="color: hsl(var(--foreground))"><User class="mr-1.5 inline-block h-[1em] w-[1em] align-[-0.125em]" /> 创建管理员账号</h2>
               <p class="mt-1 text-sm" style="color: hsl(var(--muted-foreground))">设置您的管理员用户名和密码</p>
             </div>
 
@@ -338,7 +335,7 @@ onMounted(async () => {
           <!-- Step 2: Add Drive Account -->
           <div v-if="currentStep === 2" class="space-y-4">
             <div class="text-center">
-              <h2 class="text-lg font-semibold" style="color: hsl(var(--foreground))">💾 添加网盘账号</h2>
+              <h2 class="text-lg font-semibold" style="color: hsl(var(--foreground))"><HardDrive class="mr-1.5 inline-block h-[1em] w-[1em] align-[-0.125em]" /> 添加网盘账号</h2>
               <p class="mt-1 text-sm" style="color: hsl(var(--muted-foreground))">选择网盘类型并填写凭证，您也可以稍后配置</p>
             </div>
 
@@ -480,8 +477,7 @@ onMounted(async () => {
             </div>
 
             <div>
-              <h2 class="text-xl font-semibold" style="color: hsl(var(--foreground))">
-                🎉 初始化完成！
+              <h2 class="text-xl font-semibold" style="color: hsl(var(--foreground))"><PartyPopper class="mr-1.5 inline-block h-[1em] w-[1em] align-[-0.125em]" /> 初始化完成！
               </h2>
               <p class="mt-2 text-sm" style="color: hsl(var(--muted-foreground))">
                 {{ step2Added ? '管理员账号和网盘已配置完成。' : '管理员账号已创建，您可以稍后在设置中添加网盘账号。' }}

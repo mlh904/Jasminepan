@@ -71,6 +71,8 @@ const state = reactive({
   resource_season: null as number | null,
   transfer_scope: 'today' as 'today' | 'all' | 'legacy',
   transfer_scope_explicit: true,
+    min_episode: null as number | null,
+    auto_delete_on_complete: false,
   enddate: '',
   enabled: true,
   auto_update_115_shareurl: true,
@@ -304,6 +306,9 @@ watch(
         : null
       const savedTransferScope = String((extra as any).transfer_scope || '').trim().toLowerCase()
       state.transfer_scope_explicit = savedTransferScope === 'today' || savedTransferScope === 'all'
+    const savedMinEpisode = Number((extra as any).min_episode ?? (extra as any).from_episode ?? (extra as any).tmdb_min_episode)
+    state.min_episode = Number.isInteger(savedMinEpisode) && savedMinEpisode >= 1 ? savedMinEpisode : null
+    state.auto_delete_on_complete = Boolean((extra as any).auto_delete_on_complete)
       if (state.transfer_scope_explicit) {
         state.transfer_scope = savedTransferScope as 'today' | 'all'
       } else {
@@ -398,6 +403,8 @@ function resetForm() {
   state.resource_season = null
   state.transfer_scope = 'today'
   state.transfer_scope_explicit = true
+  state.min_episode = null
+  state.auto_delete_on_complete = false
   state.enddate = ''
   state.enabled = true
   state.auto_update_115_shareurl = true
@@ -1263,6 +1270,8 @@ function buildPayload() {
     runweek_mode: state.runweek_mode,
     runweek: state.runweek_mode === 'auto' ? [] : [...state.runweek],
     resource_season: state.resource_season,
+  min_episode: typeof state.min_episode === 'number' && Number.isFinite(state.min_episode) && state.min_episode >= 1 ? Math.floor(state.min_episode) : null,
+  auto_delete_on_complete: Boolean(state.auto_delete_on_complete),
     update_subdir_resave_mode: state.update_subdir_resave_mode,
     auto_update_115_shareurl: Boolean(state.auto_update_115_shareurl),
   }
@@ -1697,6 +1706,21 @@ function getTmdbPoster(item: TMDBBrief): string {
                 </p>
               </div>
 
+<div>
+  <label class="field-label">仅转存此集之后</label>
+  <div class="flex items-center gap-2">
+    <input v-model.number="state.min_episode" type="number" min="1" step="1" class="field-input w-28" placeholder="集数" />
+    <span class="text-xs text-[hsl(var(--muted-foreground))]">只转存这一集及以后的集，之前的集不转存；不填则按原有行为。</span>
+  </div>
+  <p class="mt-1 text-xs text-[hsl(var(--muted-foreground))]">例如填 10，就是从第 10 集开始转存。</p>
+</div>
+<div class="mt-3">
+  <label class="flex items-center gap-2 text-sm font-medium text-[hsl(var(--foreground))]">
+    <input v-model="state.auto_delete_on_complete" type="checkbox" class="h-4 w-4 rounded border-[hsl(var(--border))] text-[hsl(var(--primary))]" />
+    订阅完成后自动删除追剧任务
+  </label>
+  <p class="mt-1 text-xs text-[hsl(var(--muted-foreground))]">剧集已完结且追至最新集（或电影转存完成）自动移除本任务。</p>
+</div>
               <!-- 备用分享链接：主链接失效时自动切换 -->
               <div class="rounded-md border border-[hsl(var(--border))] px-3 py-2">
                 <div class="flex items-center justify-between gap-2">

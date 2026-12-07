@@ -59,7 +59,7 @@ function save() {
 
 <template>
   <div class="mx-auto max-w-3xl space-y-6">
-    <SettingCard title="🎬 TMDB 配置" description="用于影视元数据刮削、海报与重命名" :icon="Clapperboard">
+    <SettingCard title=" TMDB 配置" description="用于影视元数据刮削、海报与重命名" :icon="Clapperboard">
       <template #actions>
         <Badge v-if="tmdbData?.has_api_key" variant="outline" class="text-[10px]">API Key 已设置</Badge>
         <Badge v-else variant="destructive" class="text-[10px]">未设置</Badge>

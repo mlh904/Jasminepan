@@ -1056,6 +1056,40 @@ class DramaTaskExecutor:
             result.append(raw)
         return result
 
+    def _min_episode(self):
+        task_data = getattr(self, "task_data", None) or {}
+        if not isinstance(task_data, dict):
+            return None
+        candidates = [task_data.get("tmdb_min_episode")]
+        extra = task_data.get("extra") or {}
+        if isinstance(extra, dict):
+            candidates.extend([extra.get("min_episode"), extra.get("from_episode"), extra.get("tmdb_min_episode"), extra.get("start_episode")])
+        for value in candidates:
+            if value is None or isinstance(value, bool):
+                continue
+            try:
+                parsed = int(str(value).strip())
+            except (TypeError, ValueError):
+                continue
+            if parsed >= 1:
+                return parsed
+        return None
+
+    def _successful_episodes(self):
+        task_data = getattr(self, "task_data", None) or {}
+        result = set()
+        if not isinstance(task_data, dict):
+            return result
+        for item in task_data.get("tmdb_successful_transfers") or []:
+            try:
+                if isinstance(item, dict):
+                    result.add((int(item.get("season")), int(item.get("episode"))))
+                else:
+                    result.add((int(item[0]), int(item[1])))
+            except (TypeError, ValueError, IndexError, KeyError):
+                continue
+        return result
+
     def _uses_tv_episode_rule(self) -> bool:
         mr = MagicRename(magic_regex=self.task_data.get("magic_regex"))
         pattern = str(self.task_data.get("pattern") or "")
@@ -1108,6 +1142,10 @@ class DramaTaskExecutor:
         tmdb_media_type = str(self.task_data.get("tmdb_media_type") or "").strip().lower()
         resource_season = self._selected_resource_season()
         today_episode_filter = bool(self.task_data.get("tmdb_today_episode_filter"))
+        min_episode = self._min_episode()
+        successful_episodes = self._successful_episodes()
+        if min_episode is not None:
+            self._line(f"仅转存此集之后：从第 {min_episode} 集开始")
         effective_ignore_extension = self._effective_ignore_extension()
         today_episodes = {
             (int(item[0]), int(item[1]))
@@ -1164,7 +1202,7 @@ class DramaTaskExecutor:
             if search_re and not search_re.search(origin_name):
                 continue
             season_number = episode_number = None
-            if today_episode_filter or resource_season is not None:
+            if today_episode_filter or resource_season is not None or min_episode is not None or successful_episodes:
                 from app.extensions.runtime.guessit_fallback import guessit_episode_numbers
 
                 season_number, episode_number = guessit_episode_numbers(
@@ -1191,6 +1229,24 @@ class DramaTaskExecutor:
                         )
                         continue
                     self.today_episode_source_matches += 1
+            if min_episode is not None or successful_episodes:
+                if episode_number is None:
+                    if min_episode is not None and str(tmdb_media_type or "").strip().lower() == "tv":
+                        self._line(f"排除：无法识别集号，无法确认不低于仅转存此集之后第 {min_episode} 集 {origin_name}")
+                        continue
+                else:
+                    if season_number is not None:
+                        _episode_key = (int(season_number), int(episode_number))
+                        if _episode_key in successful_episodes:
+                            self._line(f"跳过：快照已记录转存成功 S{_episode_key[0]:02d}E{_episode_key[1]:02d} {origin_name}")
+                            continue
+                    elif any(int(ep) == int(episode_number) for (_s, ep) in successful_episodes):
+                        self._line(f"跳过：快照已记录转存成功 E{int(episode_number):02d} {origin_name}")
+                        continue
+                    if min_episode is not None and int(episode_number) < min_episode:
+                        _label = f"S{int(season_number):02d}E{int(episode_number):02d}" if season_number is not None else f"E{int(episode_number):02d}"
+                        self._line(f"排除：集号低于仅转存此集之后第 {min_episode} 集 {_label} {origin_name}")
+                        continue
             file_name_re = origin_name
             if not _is_dir(raw):
                 if resource_season is not None:

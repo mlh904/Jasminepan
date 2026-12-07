@@ -13,10 +13,7 @@ import {
   AlertDialogAction,
   AlertDialogCancel,
 } from '@/components/ui/alert-dialog'
-import {
-  Plus, Search, Film, Play, Wrench, Square, Camera,
-  HardDrive, User, HelpCircle, X, CalendarCheck, Save,
-} from 'lucide-vue-next'
+import { Plus, Search, Film, Play, Wrench, Square, Camera, HardDrive, User, HelpCircle, X, CalendarCheck, Save, Clapperboard } from 'lucide-vue-next'
 import TaskCard from '@/components/business/drama/TaskCard.vue'
 import DramaTaskLauncher from '@/components/business/drama/DramaTaskLauncher.vue'
 import { useTasksQuery, useTaskSchedulerSettingQuery } from '@/hooks/queries/tasks'
@@ -380,7 +377,7 @@ function handleToggleStatus(task: TaskItem) {
   <div class="flex h-full flex-col">
     <!-- Header -->
     <header class="tasks-header">
-      <h1 class="tasks-header__title">🎬 追剧任务</h1>
+      <h1 class="tasks-header__title"><Clapperboard class="mr-1.5 inline-block h-[1em] w-[1em] align-[-0.125em]" /> 追剧任务</h1>
       <p class="tasks-header__subtitle">管理追剧任务、全局调度与批量操作</p>
     </header>
 

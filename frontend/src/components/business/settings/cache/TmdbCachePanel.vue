@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 import { ToggleSwitch } from '@/components/ui/toggle-switch'
-import { RefreshCw, X, Trash2, Timer, Loader2, Copy, Download, HelpCircle } from 'lucide-vue-next'
+import { RefreshCw, X, Trash2, Timer, Loader2, Copy, Download, HelpCircle, Clapperboard } from 'lucide-vue-next'
 import { useToast } from '@/composables/useToast'
 import {
   deleteTMDBCacheItem,
@@ -455,7 +455,7 @@ onMounted(refreshAll)
     <!-- Header -->
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div>
-        <h3 class="text-base font-semibold text-[hsl(var(--foreground))]">🎬 TMDB 缓存</h3>
+        <h3 class="text-base font-semibold text-[hsl(var(--foreground))]"><Clapperboard class="mr-1.5 inline-block h-[1em] w-[1em] align-[-0.125em]" /> TMDB 缓存</h3>
         <p class="mt-0.5 text-sm text-[hsl(var(--muted-foreground))]">TMDB 详情缓存（任务统计/追剧信息复用），支持定时刷新、批量刷新与冷数据清理。</p>
       </div>
       <div class="flex items-center gap-2">

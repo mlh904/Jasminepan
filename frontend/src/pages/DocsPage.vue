@@ -1,20 +1,20 @@
 <script setup lang="ts">
 import { ref, onMounted, nextTick, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { BookOpen, Link as LinkIcon, ExternalLink, ChevronDown } from 'lucide-vue-next'
+import { BookOpen, Link as LinkIcon, ExternalLink, ChevronDown, AlarmClock, AlertTriangle, Bell, Clapperboard, Cloud, FolderOpen, Globe, HardDrive, Lightbulb, Link, Puzzle, Sparkles, Zap, ArrowLeftRight, FileText, Pin, Repeat, Search, GraduationCap, Wand2 } from 'lucide-vue-next'
 
 const route = useRoute()
 
 // 目录按主题分组：后续新增主题（如网盘账号、同步任务等）直接往 tocGroups 里加一组即可，
 // 各 section 的 id 保持全局唯一，支持 /docs#id 直达。
 type TocSection = { id: string; label: string }
-type TocGroup = { id: string; label: string; emoji: string; children: TocSection[] }
+type TocGroup = { id: string; label: string; icon: Component; children: TocSection[] }
 
 const tocGroups: TocGroup[] = [
   {
     id: 'regex-guide',
     label: '正则重命名',
-    emoji: '✨',
+    icon: Sparkles,
     children: [
       { id: 'regex', label: '总览' },
       { id: 'regex-modes', label: '三种使用模式' },
@@ -28,7 +28,7 @@ const tocGroups: TocGroup[] = [
   {
     id: 'tmdb-guide',
     label: 'TMDB 智能重命名',
-    emoji: '🎬',
+    icon: Clapperboard,
     children: [
       { id: 'tmdb-overview', label: 'TMDB 设置总览' },
       { id: 'tmdb-variables', label: '模板变量表' },
@@ -39,7 +39,7 @@ const tocGroups: TocGroup[] = [
   {
     id: 'dl302-guide',
     label: '302 代理 / CAS / STRM',
-    emoji: '🌐',
+    icon: Globe,
     children: [
       { id: 'dl302-overview', label: '概念速览' },
       { id: 'cas-settings', label: 'CAS 参数说明' },
@@ -50,7 +50,7 @@ const tocGroups: TocGroup[] = [
   {
     id: 'drive-guide',
     label: '网盘账号',
-    emoji: '☁️',
+    icon: Cloud,
     children: [
       { id: 'drive-paths', label: '三个路径配置的区别' },
     ],
@@ -58,7 +58,7 @@ const tocGroups: TocGroup[] = [
   {
     id: 'cache-guide',
     label: '缓存管理',
-    emoji: '💾',
+    icon: HardDrive,
     children: [
       { id: 'cache-overview', label: '三类缓存说明' },
       { id: 'tmdb-cache', label: 'TMDB 缓存与定时刷新' },
@@ -67,7 +67,7 @@ const tocGroups: TocGroup[] = [
   {
     id: 'misc-guide',
     label: '通知与其他',
-    emoji: '🔔',
+    icon: Bell,
     children: [
       { id: 'notifications', label: '通知渠道' },
       { id: 'transfer-settings', label: '转存设置' },
@@ -78,7 +78,7 @@ const tocGroups: TocGroup[] = [
   {
     id: 'schedule-guide',
     label: '定时任务',
-    emoji: '⏰',
+    icon: AlarmClock,
     children: [
       { id: 'crontab', label: 'crontab 表达式' },
     ],
@@ -259,7 +259,7 @@ const cronExamples = [
       </div>
       <div>
         <h1 class="text-xl font-bold text-[hsl(var(--foreground))]">说明文档</h1>
-        <p class="text-xs text-[hsl(var(--muted-foreground))]">正则重命名、定时表达式等功能的使用说明，点击标题旁的 🔗 可复制该条目的直达链接</p>
+        <p class="text-xs text-[hsl(var(--muted-foreground))]">正则重命名、定时表达式等功能的使用说明，点击标题旁的 <Link class="mr-1 inline-block h-[1em] w-[1em] align-[-0.125em]" /> 可复制该条目的直达链接</p>
       </div>
     </div>
 
@@ -276,7 +276,7 @@ const cronExamples = [
                 @click="toggleGroup(group.id)"
               >
                 <span class="flex items-center gap-1.5">
-                  <span>{{ group.emoji }}</span>
+                  <component :is="group.icon" class="h-4 w-4 shrink-0" />
                   {{ group.label }}
                 </span>
                 <ChevronDown
@@ -305,14 +305,13 @@ const cronExamples = [
       <div class="min-w-0 flex-1 space-y-6">
         <!-- ================= 章节：正则重命名 ================= -->
         <div id="regex-guide" class="flex scroll-mt-4 items-center gap-2 pt-1">
-          <h2 class="text-lg font-bold text-[hsl(var(--foreground))]">✨ 正则重命名</h2>
+          <h2 class="text-lg font-bold text-[hsl(var(--foreground))]"><Sparkles class="mr-1.5 inline-block h-[1em] w-[1em] align-[-0.125em]" /> 正则重命名</h2>
           <div class="h-px flex-1 bg-[hsl(var(--border))]" />
         </div>
 
         <!-- ===== 正则总览 ===== -->
         <section id="regex" class="scroll-mt-4 rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-5 shadow-sm">
-          <h2 class="group mb-3 flex items-center gap-2 text-base font-semibold text-[hsl(var(--foreground))]">
-            📌 总览
+          <h2 class="group mb-3 flex items-center gap-2 text-base font-semibold text-[hsl(var(--foreground))]"><Pin class="mr-1.5 inline-block h-[1em] w-[1em] align-[-0.125em]" /> 总览
             <button class="opacity-0 transition-opacity group-hover:opacity-100" title="复制本节链接" @click="copyAnchor('regex')">
               <LinkIcon class="h-3.5 w-3.5 text-[hsl(var(--muted-foreground))]" />
             </button>
@@ -333,8 +332,7 @@ const cronExamples = [
 
         <!-- ===== 三种模式 ===== -->
         <section id="regex-modes" class="scroll-mt-4 rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-5 shadow-sm">
-          <h2 class="group mb-3 flex items-center gap-2 text-base font-semibold text-[hsl(var(--foreground))]">
-            🔀 三种使用模式
+          <h2 class="group mb-3 flex items-center gap-2 text-base font-semibold text-[hsl(var(--foreground))]"><ArrowLeftRight class="mr-1.5 inline-block h-[1em] w-[1em] align-[-0.125em]" /> 三种使用模式
             <button class="opacity-0 transition-opacity group-hover:opacity-100" title="复制本节链接" @click="copyAnchor('regex-modes')">
               <LinkIcon class="h-3.5 w-3.5 text-[hsl(var(--muted-foreground))]" />
             </button>
@@ -375,7 +373,7 @@ const cronExamples = [
         <!-- ===== 正则入门 ===== -->
         <section id="regex-basics" class="scroll-mt-4 rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-5 shadow-sm">
           <h2 class="group mb-3 flex items-center gap-2 text-base font-semibold text-[hsl(var(--foreground))]">
-            🧑‍🏫 正则入门（小白版）
+            <GraduationCap class="mr-1 inline-block h-[1em] w-[1em] align-[-0.125em]" /> 正则入门（小白版）
             <button class="opacity-0 transition-opacity group-hover:opacity-100" title="复制本节链接" @click="copyAnchor('regex-basics')">
               <LinkIcon class="h-3.5 w-3.5 text-[hsl(var(--muted-foreground))]" />
             </button>
@@ -405,7 +403,7 @@ const cronExamples = [
             </table>
           </div>
           <div class="mt-3 rounded-lg bg-[hsl(var(--muted))]/40 p-3 text-sm text-[hsl(var(--muted-foreground))]">
-            💡 一个完整例子：文件名「庆余年 第03集.mp4」，pattern 写
+            <Lightbulb class="mr-1 inline-block h-[1em] w-[1em] align-[-0.125em]" /> 一个完整例子：文件名「庆余年 第03集.mp4」，pattern 写
             <code class="rounded bg-[hsl(var(--muted))] px-1 font-mono text-xs">第(\d+)集.*\.(mp4|mkv)</code>，
             replace 写 <code class="rounded bg-[hsl(var(--muted))] px-1 font-mono text-xs">E\1.\2</code>，
             结果就是「E03.mp4」——\1 取到了 03，\2 取到了 mp4。
@@ -415,7 +413,7 @@ const cronExamples = [
         <!-- ===== 内置规则 ===== -->
         <section id="magic-rules" class="scroll-mt-4 rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-5 shadow-sm">
           <h2 class="group mb-3 flex items-center gap-2 text-base font-semibold text-[hsl(var(--foreground))]">
-            🪄 内置魔法规则
+            <Wand2 class="mr-1 inline-block h-[1em] w-[1em] align-[-0.125em]" /> 内置魔法规则
             <button class="opacity-0 transition-opacity group-hover:opacity-100" title="复制本节链接" @click="copyAnchor('magic-rules')">
               <LinkIcon class="h-3.5 w-3.5 text-[hsl(var(--muted-foreground))]" />
             </button>
@@ -438,8 +436,7 @@ const cronExamples = [
 
         <!-- ===== 魔法变量 ===== -->
         <section id="magic-variables" class="scroll-mt-4 rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-5 shadow-sm">
-          <h2 class="group mb-3 flex items-center gap-2 text-base font-semibold text-[hsl(var(--foreground))]">
-            🧩 魔法变量表（用在 replace 里）
+          <h2 class="group mb-3 flex items-center gap-2 text-base font-semibold text-[hsl(var(--foreground))]"><Puzzle class="mr-1.5 inline-block h-[1em] w-[1em] align-[-0.125em]" /> 魔法变量表（用在 replace 里）
             <button class="opacity-0 transition-opacity group-hover:opacity-100" title="复制本节链接" @click="copyAnchor('magic-variables')">
               <LinkIcon class="h-3.5 w-3.5 text-[hsl(var(--muted-foreground))]" />
             </button>
@@ -469,8 +466,7 @@ const cronExamples = [
 
         <!-- ===== 实战示例 ===== -->
         <section id="regex-examples" class="scroll-mt-4 rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-5 shadow-sm">
-          <h2 class="group mb-3 flex items-center gap-2 text-base font-semibold text-[hsl(var(--foreground))]">
-            📚 实战示例
+          <h2 class="group mb-3 flex items-center gap-2 text-base font-semibold text-[hsl(var(--foreground))]"><BookOpen class="mr-1.5 inline-block h-[1em] w-[1em] align-[-0.125em]" /> 实战示例
             <button class="opacity-0 transition-opacity group-hover:opacity-100" title="复制本节链接" @click="copyAnchor('regex-examples')">
               <LinkIcon class="h-3.5 w-3.5 text-[hsl(var(--muted-foreground))]" />
             </button>
@@ -504,8 +500,7 @@ const cronExamples = [
 
         <!-- ===== 常见问题 ===== -->
         <section id="regex-tips" class="scroll-mt-4 rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-5 shadow-sm">
-          <h2 class="group mb-3 flex items-center gap-2 text-base font-semibold text-[hsl(var(--foreground))]">
-            💡 常见问题与建议
+          <h2 class="group mb-3 flex items-center gap-2 text-base font-semibold text-[hsl(var(--foreground))]"><Lightbulb class="mr-1.5 inline-block h-[1em] w-[1em] align-[-0.125em]" /> 常见问题与建议
             <button class="opacity-0 transition-opacity group-hover:opacity-100" title="复制本节链接" @click="copyAnchor('regex-tips')">
               <LinkIcon class="h-3.5 w-3.5 text-[hsl(var(--muted-foreground))]" />
             </button>
@@ -522,14 +517,13 @@ const cronExamples = [
 
         <!-- ================= 章节：TMDB 智能重命名 ================= -->
         <div id="tmdb-guide" class="flex scroll-mt-4 items-center gap-2 pt-2">
-          <h2 class="text-lg font-bold text-[hsl(var(--foreground))]">🎬 TMDB 智能重命名</h2>
+          <h2 class="text-lg font-bold text-[hsl(var(--foreground))]"><Clapperboard class="mr-1.5 inline-block h-[1em] w-[1em] align-[-0.125em]" /> TMDB 智能重命名</h2>
           <div class="h-px flex-1 bg-[hsl(var(--border))]" />
         </div>
 
         <!-- ===== TMDB 设置总览 ===== -->
         <section id="tmdb-overview" class="scroll-mt-4 rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-5 shadow-sm">
-          <h2 class="group mb-3 flex items-center gap-2 text-base font-semibold text-[hsl(var(--foreground))]">
-            🎬 TMDB 设置总览
+          <h2 class="group mb-3 flex items-center gap-2 text-base font-semibold text-[hsl(var(--foreground))]"><Clapperboard class="mr-1.5 inline-block h-[1em] w-[1em] align-[-0.125em]" /> TMDB 设置总览
             <button class="opacity-0 transition-opacity group-hover:opacity-100" title="复制本节链接" @click="copyAnchor('tmdb-overview')">
               <LinkIcon class="h-3.5 w-3.5 text-[hsl(var(--muted-foreground))]" />
             </button>
@@ -551,8 +545,7 @@ const cronExamples = [
 
         <!-- ===== TMDB 模板变量表 ===== -->
         <section id="tmdb-variables" class="scroll-mt-4 rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-5 shadow-sm">
-          <h2 class="group mb-3 flex items-center gap-2 text-base font-semibold text-[hsl(var(--foreground))]">
-            🧩 TMDB 模板变量表
+          <h2 class="group mb-3 flex items-center gap-2 text-base font-semibold text-[hsl(var(--foreground))]"><Puzzle class="mr-1.5 inline-block h-[1em] w-[1em] align-[-0.125em]" /> TMDB 模板变量表
             <button class="opacity-0 transition-opacity group-hover:opacity-100" title="复制本节链接" @click="copyAnchor('tmdb-variables')">
               <LinkIcon class="h-3.5 w-3.5 text-[hsl(var(--muted-foreground))]" />
             </button>
@@ -586,8 +579,7 @@ const cronExamples = [
 
         <!-- ===== TMDB 模板示例 ===== -->
         <section id="tmdb-examples" class="scroll-mt-4 rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-5 shadow-sm">
-          <h2 class="group mb-3 flex items-center gap-2 text-base font-semibold text-[hsl(var(--foreground))]">
-            📚 TMDB 模板实战示例
+          <h2 class="group mb-3 flex items-center gap-2 text-base font-semibold text-[hsl(var(--foreground))]"><BookOpen class="mr-1.5 inline-block h-[1em] w-[1em] align-[-0.125em]" /> TMDB 模板实战示例
             <button class="opacity-0 transition-opacity group-hover:opacity-100" title="复制本节链接" @click="copyAnchor('tmdb-examples')">
               <LinkIcon class="h-3.5 w-3.5 text-[hsl(var(--muted-foreground))]" />
             </button>
@@ -603,8 +595,7 @@ const cronExamples = [
 
         <!-- ===== Guessit 兜底机制 ===== -->
         <section id="tmdb-guessit" class="scroll-mt-4 rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-5 shadow-sm">
-          <h2 class="group mb-3 flex items-center gap-2 text-base font-semibold text-[hsl(var(--foreground))]">
-            🔁 Guessit 兜底重命名机制
+          <h2 class="group mb-3 flex items-center gap-2 text-base font-semibold text-[hsl(var(--foreground))]"><Repeat class="mr-1.5 inline-block h-[1em] w-[1em] align-[-0.125em]" /> Guessit 兜底重命名机制
             <button class="opacity-0 transition-opacity group-hover:opacity-100" title="复制本节链接" @click="copyAnchor('tmdb-guessit')">
               <LinkIcon class="h-3.5 w-3.5 text-[hsl(var(--muted-foreground))]" />
             </button>
@@ -623,7 +614,7 @@ const cronExamples = [
               会尝试用 TMDB 的季列表映射；仍无法确定时该剧集文件保持原名。
             </p>
             <div class="rounded-lg bg-[hsl(var(--muted))]/40 p-3 text-[hsl(var(--muted-foreground))]">
-              💡 优先级：<strong class="text-[hsl(var(--foreground))]">配置了正则 → 按正则重命名</strong>；
+              <Lightbulb class="mr-1 inline-block h-[1em] w-[1em] align-[-0.125em]" /> 优先级：<strong class="text-[hsl(var(--foreground))]">配置了正则 → 按正则重命名</strong>；
               <strong class="text-[hsl(var(--foreground))]">未配置正则 + 关联 TMDB → Guessit 兜底</strong>；
               <strong class="text-[hsl(var(--foreground))]">未配置正则 + 未关联 TMDB → 原名转存</strong>。
             </div>
@@ -632,14 +623,13 @@ const cronExamples = [
 
         <!-- ================= 章节：302 代理 / CAS / STRM ================= -->
         <div id="dl302-guide" class="flex scroll-mt-4 items-center gap-2 pt-2">
-          <h2 class="text-lg font-bold text-[hsl(var(--foreground))]">🌐 302 代理 / CAS / STRM</h2>
+          <h2 class="text-lg font-bold text-[hsl(var(--foreground))]"><Globe class="mr-1.5 inline-block h-[1em] w-[1em] align-[-0.125em]" /> 302 代理 / CAS / STRM</h2>
           <div class="h-px flex-1 bg-[hsl(var(--border))]" />
         </div>
 
         <!-- ===== 概念速览 ===== -->
         <section id="dl302-overview" class="scroll-mt-4 rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-5 shadow-sm">
-          <h2 class="group mb-3 flex items-center gap-2 text-base font-semibold text-[hsl(var(--foreground))]">
-            🌐 概念速览
+          <h2 class="group mb-3 flex items-center gap-2 text-base font-semibold text-[hsl(var(--foreground))]"><Globe class="mr-1.5 inline-block h-[1em] w-[1em] align-[-0.125em]" /> 概念速览
             <button class="opacity-0 transition-opacity group-hover:opacity-100" title="复制本节链接" @click="copyAnchor('dl302-overview')">
               <LinkIcon class="h-3.5 w-3.5 text-[hsl(var(--muted-foreground))]" />
             </button>
@@ -660,8 +650,7 @@ const cronExamples = [
 
         <!-- ===== CAS 参数 ===== -->
         <section id="cas-settings" class="scroll-mt-4 rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-5 shadow-sm">
-          <h2 class="group mb-3 flex items-center gap-2 text-base font-semibold text-[hsl(var(--foreground))]">
-            ⚡ CAS 参数说明
+          <h2 class="group mb-3 flex items-center gap-2 text-base font-semibold text-[hsl(var(--foreground))]"><Zap class="mr-1.5 inline-block h-[1em] w-[1em] align-[-0.125em]" /> CAS 参数说明
             <button class="opacity-0 transition-opacity group-hover:opacity-100" title="复制本节链接" @click="copyAnchor('cas-settings')">
               <LinkIcon class="h-3.5 w-3.5 text-[hsl(var(--muted-foreground))]" />
             </button>
@@ -698,8 +687,7 @@ const cronExamples = [
 
         <!-- ===== STRM 参数 ===== -->
         <section id="strm-settings" class="scroll-mt-4 rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-5 shadow-sm">
-          <h2 class="group mb-3 flex items-center gap-2 text-base font-semibold text-[hsl(var(--foreground))]">
-            📄 STRM 参数说明
+          <h2 class="group mb-3 flex items-center gap-2 text-base font-semibold text-[hsl(var(--foreground))]"><FileText class="mr-1.5 inline-block h-[1em] w-[1em] align-[-0.125em]" /> STRM 参数说明
             <button class="opacity-0 transition-opacity group-hover:opacity-100" title="复制本节链接" @click="copyAnchor('strm-settings')">
               <LinkIcon class="h-3.5 w-3.5 text-[hsl(var(--muted-foreground))]" />
             </button>
@@ -744,8 +732,7 @@ const cronExamples = [
 
         <!-- ===== 反代参数 ===== -->
         <section id="proxy-settings" class="scroll-mt-4 rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-5 shadow-sm">
-          <h2 class="group mb-3 flex items-center gap-2 text-base font-semibold text-[hsl(var(--foreground))]">
-            🔀 反代参数说明
+          <h2 class="group mb-3 flex items-center gap-2 text-base font-semibold text-[hsl(var(--foreground))]"><ArrowLeftRight class="mr-1.5 inline-block h-[1em] w-[1em] align-[-0.125em]" /> 反代参数说明
             <button class="opacity-0 transition-opacity group-hover:opacity-100" title="复制本节链接" @click="copyAnchor('proxy-settings')">
               <LinkIcon class="h-3.5 w-3.5 text-[hsl(var(--muted-foreground))]" />
             </button>
@@ -764,14 +751,13 @@ const cronExamples = [
 
         <!-- ================= 章节：网盘账号 ================= -->
         <div id="drive-guide" class="flex scroll-mt-4 items-center gap-2 pt-2">
-          <h2 class="text-lg font-bold text-[hsl(var(--foreground))]">☁️ 网盘账号</h2>
+          <h2 class="text-lg font-bold text-[hsl(var(--foreground))]"><Cloud class="mr-1.5 inline-block h-[1em] w-[1em] align-[-0.125em]" /> 网盘账号</h2>
           <div class="h-px flex-1 bg-[hsl(var(--border))]" />
         </div>
 
         <!-- ===== 三个路径配置 ===== -->
         <section id="drive-paths" class="scroll-mt-4 rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-5 shadow-sm">
-          <h2 class="group mb-3 flex items-center gap-2 text-base font-semibold text-[hsl(var(--foreground))]">
-            📂 三个路径配置的区别
+          <h2 class="group mb-3 flex items-center gap-2 text-base font-semibold text-[hsl(var(--foreground))]"><FolderOpen class="mr-1.5 inline-block h-[1em] w-[1em] align-[-0.125em]" /> 三个路径配置的区别
             <button class="opacity-0 transition-opacity group-hover:opacity-100" title="复制本节链接" @click="copyAnchor('drive-paths')">
               <LinkIcon class="h-3.5 w-3.5 text-[hsl(var(--muted-foreground))]" />
             </button>
@@ -808,21 +794,20 @@ const cronExamples = [
             </table>
           </div>
           <div class="mt-3 rounded-lg bg-amber-500/10 border border-amber-500/40 p-3 text-sm text-amber-600 dark:text-amber-400">
-            ⚠️ 常见误区：STRM 扫描路径的第一项会被用作 302 播放的代理基路径。如果你的同步目标目录（缓存路径）不在 STRM 扫描路径下，
+            <AlertTriangle class="mr-1 inline-block h-[1em] w-[1em] align-[-0.125em]" /> 常见误区：STRM 扫描路径的第一项会被用作 302 播放的代理基路径。如果你的同步目标目录（缓存路径）不在 STRM 扫描路径下，
             302 播放解析时可能把目标路径错误地拼到扫描路径下。建议把<strong>缓存路径包含在 STRM 扫描路径列表中</strong>，或两者保持一致。
           </div>
         </section>
 
         <!-- ================= 章节：缓存管理 ================= -->
         <div id="cache-guide" class="flex scroll-mt-4 items-center gap-2 pt-2">
-          <h2 class="text-lg font-bold text-[hsl(var(--foreground))]">💾 缓存管理</h2>
+          <h2 class="text-lg font-bold text-[hsl(var(--foreground))]"><HardDrive class="mr-1.5 inline-block h-[1em] w-[1em] align-[-0.125em]" /> 缓存管理</h2>
           <div class="h-px flex-1 bg-[hsl(var(--border))]" />
         </div>
 
         <!-- ===== 三类缓存 ===== -->
         <section id="cache-overview" class="scroll-mt-4 rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-5 shadow-sm">
-          <h2 class="group mb-3 flex items-center gap-2 text-base font-semibold text-[hsl(var(--foreground))]">
-            💾 三类缓存说明
+          <h2 class="group mb-3 flex items-center gap-2 text-base font-semibold text-[hsl(var(--foreground))]"><HardDrive class="mr-1.5 inline-block h-[1em] w-[1em] align-[-0.125em]" /> 三类缓存说明
             <button class="opacity-0 transition-opacity group-hover:opacity-100" title="复制本节链接" @click="copyAnchor('cache-overview')">
               <LinkIcon class="h-3.5 w-3.5 text-[hsl(var(--muted-foreground))]" />
             </button>
@@ -860,8 +845,7 @@ const cronExamples = [
 
         <!-- ===== TMDB 缓存 ===== -->
         <section id="tmdb-cache" class="scroll-mt-4 rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-5 shadow-sm">
-          <h2 class="group mb-3 flex items-center gap-2 text-base font-semibold text-[hsl(var(--foreground))]">
-            🎬 TMDB 缓存与定时刷新
+          <h2 class="group mb-3 flex items-center gap-2 text-base font-semibold text-[hsl(var(--foreground))]"><Clapperboard class="mr-1.5 inline-block h-[1em] w-[1em] align-[-0.125em]" /> TMDB 缓存与定时刷新
             <button class="opacity-0 transition-opacity group-hover:opacity-100" title="复制本节链接" @click="copyAnchor('tmdb-cache')">
               <LinkIcon class="h-3.5 w-3.5 text-[hsl(var(--muted-foreground))]" />
             </button>
@@ -885,14 +869,13 @@ const cronExamples = [
 
         <!-- ================= 章节：通知与其他 ================= -->
         <div id="misc-guide" class="flex scroll-mt-4 items-center gap-2 pt-2">
-          <h2 class="text-lg font-bold text-[hsl(var(--foreground))]">🔔 通知与其他</h2>
+          <h2 class="text-lg font-bold text-[hsl(var(--foreground))]"><Bell class="mr-1.5 inline-block h-[1em] w-[1em] align-[-0.125em]" /> 通知与其他</h2>
           <div class="h-px flex-1 bg-[hsl(var(--border))]" />
         </div>
 
         <!-- ===== 通知渠道 ===== -->
         <section id="notifications" class="scroll-mt-4 rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-5 shadow-sm">
-          <h2 class="group mb-3 flex items-center gap-2 text-base font-semibold text-[hsl(var(--foreground))]">
-            🔔 通知渠道
+          <h2 class="group mb-3 flex items-center gap-2 text-base font-semibold text-[hsl(var(--foreground))]"><Bell class="mr-1.5 inline-block h-[1em] w-[1em] align-[-0.125em]" /> 通知渠道
             <button class="opacity-0 transition-opacity group-hover:opacity-100" title="复制本节链接" @click="copyAnchor('notifications')">
               <LinkIcon class="h-3.5 w-3.5 text-[hsl(var(--muted-foreground))]" />
             </button>
@@ -914,8 +897,7 @@ const cronExamples = [
 
         <!-- ===== 转存设置 ===== -->
         <section id="transfer-settings" class="scroll-mt-4 rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-5 shadow-sm">
-          <h2 class="group mb-3 flex items-center gap-2 text-base font-semibold text-[hsl(var(--foreground))]">
-            🔀 转存设置
+          <h2 class="group mb-3 flex items-center gap-2 text-base font-semibold text-[hsl(var(--foreground))]"><ArrowLeftRight class="mr-1.5 inline-block h-[1em] w-[1em] align-[-0.125em]" /> 转存设置
             <button class="opacity-0 transition-opacity group-hover:opacity-100" title="复制本节链接" @click="copyAnchor('transfer-settings')">
               <LinkIcon class="h-3.5 w-3.5 text-[hsl(var(--muted-foreground))]" />
             </button>
@@ -928,8 +910,7 @@ const cronExamples = [
 
         <!-- ===== 资源搜索 ===== -->
         <section id="resource-search" class="scroll-mt-4 rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-5 shadow-sm">
-          <h2 class="group mb-3 flex items-center gap-2 text-base font-semibold text-[hsl(var(--foreground))]">
-            🔎 资源搜索
+          <h2 class="group mb-3 flex items-center gap-2 text-base font-semibold text-[hsl(var(--foreground))]"><Search class="mr-1.5 inline-block h-[1em] w-[1em] align-[-0.125em]" /> 资源搜索
             <button class="opacity-0 transition-opacity group-hover:opacity-100" title="复制本节链接" @click="copyAnchor('resource-search')">
               <LinkIcon class="h-3.5 w-3.5 text-[hsl(var(--muted-foreground))]" />
             </button>
@@ -944,8 +925,7 @@ const cronExamples = [
 
         <!-- ===== OpenList ===== -->
         <section id="openlist" class="scroll-mt-4 rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-5 shadow-sm">
-          <h2 class="group mb-3 flex items-center gap-2 text-base font-semibold text-[hsl(var(--foreground))]">
-            🗂️ OpenList
+          <h2 class="group mb-3 flex items-center gap-2 text-base font-semibold text-[hsl(var(--foreground))]"><FolderOpen class="mr-1.5 inline-block h-[1em] w-[1em] align-[-0.125em]" /> OpenList
             <button class="opacity-0 transition-opacity group-hover:opacity-100" title="复制本节链接" @click="copyAnchor('openlist')">
               <LinkIcon class="h-3.5 w-3.5 text-[hsl(var(--muted-foreground))]" />
             </button>
@@ -958,14 +938,13 @@ const cronExamples = [
 
         <!-- ================= 章节：定时任务 ================= -->
         <div id="schedule-guide" class="flex scroll-mt-4 items-center gap-2 pt-2">
-          <h2 class="text-lg font-bold text-[hsl(var(--foreground))]">⏰ 定时任务</h2>
+          <h2 class="text-lg font-bold text-[hsl(var(--foreground))]"><AlarmClock class="mr-1.5 inline-block h-[1em] w-[1em] align-[-0.125em]" /> 定时任务</h2>
           <div class="h-px flex-1 bg-[hsl(var(--border))]" />
         </div>
 
         <!-- ===== crontab ===== -->
         <section id="crontab" class="scroll-mt-4 rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--card))] p-5 shadow-sm">
-          <h2 class="group mb-3 flex items-center gap-2 text-base font-semibold text-[hsl(var(--foreground))]">
-            ⏰ 定时表达式（crontab）
+          <h2 class="group mb-3 flex items-center gap-2 text-base font-semibold text-[hsl(var(--foreground))]"><AlarmClock class="mr-1.5 inline-block h-[1em] w-[1em] align-[-0.125em]" /> 定时表达式（crontab）
             <button class="opacity-0 transition-opacity group-hover:opacity-100" title="复制本节链接" @click="copyAnchor('crontab')">
               <LinkIcon class="h-3.5 w-3.5 text-[hsl(var(--muted-foreground))]" />
             </button>

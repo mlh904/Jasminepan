@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, markRaw, type Component } from 'vue'
-import { Database, Film, Link } from 'lucide-vue-next'
+import { Database, Film, Link, HardDrive } from 'lucide-vue-next'
 import ProxyImageCachePanel from '@/components/business/settings/cache/ProxyImageCachePanel.vue'
 import ShareLinkCachePanel from '@/components/business/settings/cache/ShareLinkCachePanel.vue'
 import TmdbCachePanel from '@/components/business/settings/cache/TmdbCachePanel.vue'
@@ -25,7 +25,7 @@ const activeTab = () => tabs.find((t) => t.key === activeKey.value)!
 <template>
   <div>
     <div class="mb-5">
-      <h2 class="text-lg font-semibold text-[hsl(var(--foreground))]">💾 缓存管理</h2>
+      <h2 class="text-lg font-semibold text-[hsl(var(--foreground))]"><HardDrive class="mr-1.5 inline-block h-[1em] w-[1em] align-[-0.125em]" /> 缓存管理</h2>
       <p class="mt-0.5 text-sm text-[hsl(var(--muted-foreground))]">查看与管理各类缓存：代理图片、分享链接、TMDB 详情。</p>
     </div>
 

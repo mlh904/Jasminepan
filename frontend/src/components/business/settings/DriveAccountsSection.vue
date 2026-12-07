@@ -14,24 +14,7 @@ import {
   AlertDialogDescription,
   AlertDialogCancel,
 } from '@/components/ui/alert-dialog'
-import {
-  Plus,
-  HardDrive,
-  Pencil,
-  Trash2,
-  Radar,
-  Power,
-  Star,
-  RotateCw,
-  RefreshCw,
-  CalendarCheck,
-  QrCode,
-  ShieldCheck,
-  Database,
-  Save,
-  AlertTriangle,
-  HelpCircle,
-} from 'lucide-vue-next'
+import { Plus, HardDrive, Pencil, Trash2, Radar, Power, Star, RotateCw, RefreshCw, CalendarCheck, QrCode, ShieldCheck, Database, Save, AlertTriangle, HelpCircle, CheckCircle2, User } from 'lucide-vue-next'
 import { useDriveAccountsQuery, useDriveTypesQuery, useDriveAccountProbeSchedulerQuery, useDriveAccountLsdirCacheStatusQuery } from '@/hooks/queries/extensions'
 import {
   useCreateDriveAccountMutation,
@@ -556,7 +539,7 @@ async function saveScheduler() {
     <!-- Header -->
     <div class="mb-5 flex flex-wrap items-center justify-between gap-3">
       <div>
-        <h2 class="text-lg font-semibold text-[hsl(var(--foreground))]">💽 网盘账号</h2>
+        <h2 class="text-lg font-semibold text-[hsl(var(--foreground))]"><HardDrive class="mr-1.5 inline-block h-[1em] w-[1em] align-[-0.125em]" /> 网盘账号</h2>
         <p class="mt-0.5 text-sm text-[hsl(var(--muted-foreground))]">管理已绑定的网盘账号、探测状态与自动调度</p>
       </div>
       <div class="flex items-center gap-2">
@@ -579,28 +562,28 @@ async function saveScheduler() {
     <div class="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
       <div class="glass-tile">
         <div class="glass-tile__top">
-          <span class="glass-tile__emoji">👤</span>
+          <span class="glass-tile__icon"><User class="h-[1em] w-[1em] shrink-0" /></span>
           <span class="glass-tile__label">账号总数</span>
         </div>
         <div class="glass-tile__value">{{ summary.account_count }}</div>
       </div>
       <div class="glass-tile">
         <div class="glass-tile__top">
-          <span class="glass-tile__emoji">✅</span>
+          <span class="glass-tile__icon"><CheckCircle2 class="h-[1em] w-[1em] shrink-0" /></span>
           <span class="glass-tile__label">启用账号</span>
         </div>
         <div class="glass-tile__value text-green-600 dark:text-green-400">{{ summary.enabled_count }}</div>
       </div>
       <div class="glass-tile">
         <div class="glass-tile__top">
-          <span class="glass-tile__emoji">⭐</span>
+          <span class="glass-tile__icon"><Star class="h-[1em] w-[1em] shrink-0" /></span>
           <span class="glass-tile__label">默认账号（按驱动）</span>
         </div>
         <div class="glass-tile__value">{{ summary.default_count }}</div>
       </div>
       <div class="glass-tile">
         <div class="glass-tile__top">
-          <span class="glass-tile__emoji">⚠️</span>
+          <span class="glass-tile__icon"><AlertTriangle class="h-[1em] w-[1em] shrink-0" /></span>
           <span class="glass-tile__label">预警账号</span>
         </div>
         <div class="glass-tile__value" :class="summary.warning_count ? 'text-red-500' : ''">
