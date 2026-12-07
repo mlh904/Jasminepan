@@ -483,29 +483,45 @@ class TaskExecutor:
             task_name = str(task_data.get("taskname") or getattr(task, "taskname", "") or "").strip()
             completed = _completed_episodes_from_task_data(task_data)
             if media_type == "movie":
-                if not has_new_files and not task_data.get("transferred_history"):
+                if not has_new_files:
                     return False
                 reason = "电影已转存完成"
-            else:
+            elif media_type == "tv":
                 status, target_season, target_episode = self._tmdb_completion_info(task_data)
                 if status not in {"Ended", "Canceled"}:
                     return False
                 if target_season is None or target_episode is None:
                     return False
+                min_ep = task_data.get("tmdb_min_episode")
+                if min_ep is not None:
+                    try:
+                        if target_episode < int(min_ep):
+                            log.line(f"订阅完成自动删除跳过：TMDB 目标集 E{target_episode} 小于最低集数 E{min_ep}，疑似 TMDB 缺集，暂不删除")
+                            return False
+                    except (TypeError, ValueError):
+                        pass
                 max_episode = max((ep for (season, ep) in completed if season == target_season), default=None)
                 if max_episode is None or max_episode < target_episode:
                     return False
                 reason = f"剧集已完结（{status}）且已追至最新集 S{target_season:02d}E{target_episode:02d}"
+            else:
+                log.line(f"订阅完成自动删除跳过：media_type 未知（{media_type!r}），暂不自动删除")
+                return False
             log.line(f"订阅完成自动删除：{reason}，自动移除本任务「{task_name}」")
             logger.info("订阅完成自动删除任务 task_id=%s taskname=%s reason=%s", task_id, task_name, reason)
             def _delete(db):
+                db.query(TaskExecution).filter(TaskExecution.task_id == task_id).delete(synchronize_session=False)
+                task_uid = str(getattr(task, "task_uid", "") or task_data.get("task_uid") or "").strip()
+                if task_uid:
+                    db.query(TaskSavepathSnapshot).filter(TaskSavepathSnapshot.task_uid == task_uid).delete(synchronize_session=False)
                 db.query(Task).filter(Task.id == task_id).delete(synchronize_session=False)
                 return True
             self._write_with_session(_delete)
             task_data["auto_deleted_on_complete"] = True
             return True
-        except Exception:
+        except Exception as exc:
             logger.exception("订阅完成自动删除检查失败 task_id=%s", getattr(task, "id", None))
+            log.line(f"订阅完成自动删除检查失败：{exc}")
             return False
 
     def _record_snapshot_successful_transfers(self, *, task, task_data, tree, log) -> None:
