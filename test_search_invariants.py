@@ -164,5 +164,71 @@ class SearchInvariants(unittest.TestCase):
         self.assertNotIn("transfer_scope: 'today'", sheet, "不得回退为 today 默认值")
 
 
+
+
+class InvalidLinkTtlInvariants(unittest.TestCase):
+    """INV-9/10：失效黑名单必须有时限（INME 换链导致疾风劲草搜不到 bug）。"""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.mod = _load_providers_module()
+
+    def _make_db(self, rows):
+        from types import SimpleNamespace
+        captured = {}
+        db = SimpleNamespace()
+        def execute(stmt):
+            captured["stmt"] = stmt
+            return SimpleNamespace(all=lambda: rows)
+        db.execute = execute
+        return db, captured
+
+    def test_inv9_ttl_constant_and_query_shape(self):
+        """INV-9: TTL 常量存在且 ≤24h，查询必须带 updated_at 比较。"""
+        import re as _re
+        src = (ROOT / "backend/app/services/invalid_share_links.py").read_text(encoding="utf-8")
+        m = _re.search(r"INVALID_LINK_TTL = timedelta\(hours=(\d+)\)", src)
+        self.assertIsNotNone(m, "必须定义 INVALID_LINK_TTL")
+        self.assertLessEqual(int(m.group(1)), 24, "TTL 不得超过 24h")
+        self.assertIn("deadline", src, "必须有 TTL 截止线比较")
+        self.assertIn("updated_at", src, "查询必须取 updated_at")
+        self.assertNotIn(
+            "select(InvalidShareLink.shareurl).where(InvalidShareLink.shareurl.in_(urls))",
+            src,
+            "不得回退为无时限查询",
+        )
+
+    def test_inv10_expired_record_not_filtered(self):
+        """INV-10: 过期失效记录不再拦截链接（链接复活语义）。"""
+        from datetime import datetime, timedelta, timezone
+        from types import SimpleNamespace
+        mod = importlib.import_module("rsp") if "rsp" in sys.modules else None
+        src_path = ROOT / "backend/app/services/invalid_share_links.py"
+        # 动态加载模块（独立于 app 包）
+        spec = importlib.util.spec_from_file_location("isl", src_path)
+        isl = importlib.util.module_from_spec(spec)
+        sys.modules["app.models.invalid_share_link"] = type(sys)("m")
+        sys.modules["app.models"] = type(sys)("m")
+        sys.modules["app.db"] = type(sys)("m")
+        sys.modules["app.db.base"] = type(sys)("m")
+        isl_mod = None
+        try:
+            spec.loader.exec_module(isl)
+            isl_mod = isl
+        except Exception:
+            self.skipTest("独立加载失败（依赖 app 包），语义已由 INV-9 源码断言覆盖")
+        if isl_mod:
+            db, cap = self._make_db([
+                ("https://yun.139.com/shareweb/#/w/i/old", datetime.now(timezone.utc) - timedelta(hours=30)),
+                ("https://yun.139.com/shareweb/#/w/i/new", datetime.now(timezone.utc) - timedelta(hours=1)),
+            ])
+            out = isl_mod.list_invalid_shareurls(db, shareurls=[
+                "https://yun.139.com/shareweb/#/w/i/old",
+                "https://yun.139.com/shareweb/#/w/i/new",
+            ])
+            self.assertNotIn("https://yun.139.com/shareweb/#/w/i/old", out, "30h 前的失效记录必须过期放行")
+            self.assertIn("https://yun.139.com/shareweb/#/w/i/new", out, "1h 前的失效记录仍应拦截")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

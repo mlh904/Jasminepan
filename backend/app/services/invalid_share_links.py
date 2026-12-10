@@ -1,9 +1,16 @@
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
+
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.models.invalid_share_link import InvalidShareLink
+
+# 失效判定不是终审判决：分享链接会被站方更换（如 INME 换链）、
+# 探测也可能因网络抖动误判。超过该时限的失效记录不再参与过滤，
+# 给链接"复活"的机会；真失效的链接很快会被重新探测并写回。
+INVALID_LINK_TTL = timedelta(hours=24)
 
 
 def upsert_invalid_share_link(
@@ -35,8 +42,23 @@ def list_invalid_shareurls(db: Session, *, shareurls: list[str]) -> set[str]:
     if not urls:
         return set()
 
-    rows = db.execute(select(InvalidShareLink.shareurl).where(InvalidShareLink.shareurl.in_(urls))).scalars().all()
-    return {str(x) for x in rows if x}
+    deadline = datetime.now(timezone.utc) - INVALID_LINK_TTL
+    rows = db.execute(
+        select(InvalidShareLink.shareurl, InvalidShareLink.updated_at).where(
+            InvalidShareLink.shareurl.in_(urls)
+        )
+    ).all()
+    out: set[str] = set()
+    for shareurl, updated_at in rows:
+        if not shareurl:
+            continue
+        # updated_at 可能是 naive（SQLite）；统一按 UTC 补时区后比较。
+        if updated_at is not None:
+            ts = updated_at if updated_at.tzinfo else updated_at.replace(tzinfo=timezone.utc)
+            if ts < deadline:
+                continue
+        out.add(str(shareurl))
+    return out
 
 
 def list_invalid_share_links(
