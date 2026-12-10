@@ -1632,9 +1632,18 @@ class DramaTaskExecutor:
         }
         if today_episode_filter:
             unexpected_plan_items: list[str] = []
+            def _extract_season_episode(*names: str) -> tuple[int, int] | None:
+                # 目标名可能以剧名开头（如 "云初令.S01E06.iso"），在任意位置解析季集号；
+                # 依次尝试各候选名，全部失败才视为无法识别。
+                for name in names:
+                    text = str(name or "")
+                    m = re.search(r"S(\d+)E(\d+)", text, re.IGNORECASE)
+                    if m:
+                        return (int(m.group(1)), int(m.group(2)))
+                return None
             for item in plan:
-                match = re.match(r"^S(\d+)E(\d+)\.", str(item.target_name or ""), re.IGNORECASE)
-                if not match or (int(match.group(1)), int(match.group(2))) not in today_episodes:
+                key = _extract_season_episode(item.target_name, item.origin_name)
+                if key is None or key not in today_episodes:
                     unexpected_plan_items.append(str(item.target_name or item.origin_name or "未知文件"))
             if unexpected_plan_items:
                 self._line(
