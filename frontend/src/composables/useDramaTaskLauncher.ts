@@ -4,7 +4,9 @@ import { useTasksQuery } from '@/hooks/queries/tasks'
 import type { DramaTaskPreset } from '@/types/dramaLauncher'
 import type { TaskItem } from '@/types/tasks'
 
-export function useDramaTaskLauncher() {
+export type StreamLogKind = 'run-all' | 'run-once' | 'backfill'
+
+export function useDramaTaskLauncher(options: { onStreamDone?: (payload: unknown, kind: StreamLogKind | null) => void } = {}) {
   const { data: tasks } = useTasksQuery()
   const queryClient = useQueryClient()
 
@@ -24,8 +26,12 @@ export function useDramaTaskLauncher() {
     queryClient.invalidateQueries({ queryKey: ['tasks'] })
   }
 
-  function handleStreamDone() {
+  const streamKind = ref<StreamLogKind | null>(null)
+
+  function handleStreamDone(payload?: unknown) {
     invalidateTasks()
+    options.onStreamDone?.(payload, streamKind.value)
+    streamKind.value = null
   }
 
   watch(showStreamLog, (visible, previous) => {
@@ -86,6 +92,7 @@ export function useDramaTaskLauncher() {
   }
 
   function handleRunOnce(payload: Record<string, any>) {
+    streamKind.value = 'run-once'
     streamLogTitle.value = `运行一次：${payload.taskname || '任务'}`
     streamLogUrl.value = '/api/tasks/run/stream'
     streamLogMethod.value = 'POST'
@@ -99,6 +106,7 @@ export function useDramaTaskLauncher() {
     editingTask,
     presetTmdb,
     showStreamLog,
+    streamKind,
     streamLogUrl,
     streamLogTitle,
     streamLogMethod,

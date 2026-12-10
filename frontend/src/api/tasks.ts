@@ -1,5 +1,6 @@
 import { http } from '@/api/http'
 import type {
+  BackfillMissingEpisodesResponse,
   DriveBrowseResponse,
   MagicRegexResponse,
   RepairBannedTasksResponse,
@@ -238,6 +239,11 @@ export async function stopCompletedDramaTasks() {
 
 export async function runAllDramaTasks() {
   const { data } = await http.post('/tasks/run-all')
+  return data
+}
+
+export async function backfillMissingDramaEpisodes() {
+  const { data } = await http.post<BackfillMissingEpisodesResponse>('/tasks/backfill-missing')
   return data
 }
 

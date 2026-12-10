@@ -6,7 +6,8 @@ import threading
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel
 from fastapi.responses import StreamingResponse
 import re
 from sqlalchemy import and_, func, or_, select, update as sa_update
@@ -807,6 +808,7 @@ def post_sync_drama_savepath_snapshots(
     task_payloads = [{"shareurl": str(t.shareurl or ""), "account_name": getattr(t, "account_name", None)} for t in items]
     manager.init_for_tasks(task_payloads)
 
+    progress_changes = []
     synced = 0
     skipped = 0
     failed = 0
@@ -826,6 +828,8 @@ def post_sync_drama_savepath_snapshots(
                 from app.services.task_savepath_snapshot import capture_and_upsert_snapshot
 
                 account_name = str(getattr(adapter, "account_name", "") or getattr(task, "account_name", "") or "").strip()
+                previous = db.query(TaskSavepathSnapshot).filter(TaskSavepathSnapshot.task_uid == task.task_uid).first()
+                before = [previous.saved_latest_season, previous.saved_latest_episode] if previous else None
                 row = capture_and_upsert_snapshot(
                     db,
                     task_uid=str(getattr(task, "task_uid", "") or "").strip(),
@@ -840,6 +844,7 @@ def post_sync_drama_savepath_snapshots(
                 else:
                     ok = True
                     synced += 1
+                    progress_changes.append({"task_id": task.id, "before": before, "after": [row.saved_latest_season, row.saved_latest_episode]})
         except Exception as e:
             msg = str(e) or type(e).__name__
             failed += 1
@@ -864,7 +869,7 @@ def post_sync_drama_savepath_snapshots(
         ip=request.client.host if request.client else None,
         user_agent=request.headers.get("user-agent"),
         success=True,
-        detail=f"checked={checked}, synced={synced}, skipped={skipped}, failed={failed}",
+        detail=json.dumps({"checked": checked, "synced": synced, "skipped": skipped, "failed": failed, "progress": progress_changes}, ensure_ascii=False),
     )
     db.commit()
     return SavepathSnapshotSyncOut(checked=checked, synced=synced, skipped=skipped, failed=failed, items=out_items)
@@ -975,6 +980,392 @@ def post_run_task(request: Request, task_id: int, current: CurrentUser = Depends
 
             threading.Thread(target=_linked_worker, daemon=True).start()
     return _execution_out(execution)
+
+
+class RunAllTasksIn(BaseModel):
+    task_ids: list[int] | None = None
+
+
+def _run_one_task_with_postprocessing(
+    task_id: int,
+    *,
+    log: ExecutionLog,
+    actor_user_id: int,
+    actor_username: str | None,
+    audit_ip: str | None,
+    linked_source: str,
+):
+    """执行一个任务，并完成快照关联、追剧通知和联动后置流程。"""
+    with SessionLocal() as wdb:
+        wtask = get_task(wdb, int(task_id))
+    keep_tree = str(getattr(wtask, "task_type", "") or "") == "drama"
+    execution = TaskExecutor(db=None).run_task(
+        wtask,
+        log=log,
+        keep_runtime_tree=keep_tree,
+        repair_banned_after=True,
+        audit_actor=audit.user_actor(actor_user_id, actor_username),
+        audit_source=audit.SOURCE_MANUAL,
+        audit_ip=audit_ip,
+    )
+    snapshot_row_id = int(getattr(execution, "_snapshot_row_id", 0) or 0) or None
+    if snapshot_row_id and int(getattr(execution, "id", 0) or 0) > 0:
+        try:
+            TaskExecutor(db=None)._attach_snapshot_execution(
+                snapshot_id=snapshot_row_id,
+                execution_id=int(getattr(execution, "id", 0) or 0),
+            )
+        except Exception as exc:
+            logger.warning(
+                "快照执行关联回填失败 task_id=%s execution_id=%s snapshot_id=%s err=%s",
+                task_id,
+                int(getattr(execution, "id", 0) or 0),
+                snapshot_row_id,
+                str(exc).strip() or type(exc).__name__,
+            )
+    if str(getattr(wtask, "task_type", "") or "") == "drama":
+        with SessionLocal() as ndb:
+            try:
+                section, should_notify = build_task_section(wtask, execution)
+                if should_notify:
+                    send_runtime(ndb, DRAMA_NOTIFY_TITLE, section)
+                    ndb.commit()
+            except Exception:
+                ndb.rollback()
+        tree_sum = str(getattr(execution, "tree_summary", "") or "")
+        logger.info(
+            "追剧任务流式执行完成，准备同步判定: execution.status=%s tree_summary=%s",
+            str(getattr(execution, "status", "") or ""),
+            tree_sum[:100],
+        )
+        if should_trigger_linked_sync_for_drama_execution(execution):
+            uid = str(getattr(wtask, "task_uid", "") or "").strip()
+            logger.info("追剧同步判定为 True，准备执行联动后置流程 uid=%s", uid)
+            account_name = str(getattr(wtask, "account_name", "") or "").strip() or str(
+                getattr(getattr(execution, "_runtime_adapter", None), "account_name", "") or ""
+            ).strip()
+            savepath = str(getattr(wtask, "savepath", "") or "").strip() or str(
+                (getattr(execution, "_runtime_task_data", None) or {}).get("savepath") or ""
+            ).strip()
+            tree = getattr(execution, "_runtime_tree", None)
+            changed_dirs = getattr(tree, "_changed_relative_dirs", None) if tree is not None else None
+            changed_relative_dirs = changed_dirs if isinstance(changed_dirs, list) else []
+            with SessionLocal() as tdb:
+                account_id = (
+                    tdb.execute(select(DriveAccount.id).where(DriveAccount.name == account_name)).scalars().first()
+                    if account_name
+                    else None
+                )
+            if uid and account_id and savepath:
+                run_drama_linked_pipeline(
+                    drama_task_uid=uid,
+                    drama_task_id=int(getattr(wtask, "id", 0) or 0) or None,
+                    drama_account_id=int(account_id),
+                    drama_savepath=savepath,
+                    changed_relative_dirs=changed_relative_dirs,
+                    source=linked_source,
+                    log=log,
+                )
+        else:
+            logger.warning(
+                "追剧同步判定为 False，不触发同步任务 execution.status=%s tree_summary=%s run_log 前100=%s",
+                str(getattr(execution, "status", "") or ""),
+                tree_sum[:100],
+                str(getattr(execution, "run_log", "") or "")[:100],
+            )
+    return wtask, execution
+
+
+def _load_run_all_tasks(task_ids: list[int] | None) -> list[tuple[int, str]]:
+    with SessionLocal() as db:
+        stmt = (
+            select(Task.id, Task.taskname)
+            .where(Task.enabled.is_(True), Task.task_type == "drama")
+            .order_by(Task.id.asc())
+        )
+        if task_ids is not None:
+            requested = sorted({int(item) for item in task_ids})
+            if not requested:
+                return []
+            stmt = stmt.where(Task.id.in_(requested))
+        return [(int(task_id), str(taskname)) for task_id, taskname in db.execute(stmt).all()]
+
+
+def _run_all_result(task_id: int, taskname: str, status: str, message: str | None) -> dict[str, object]:
+    return {
+        "task_id": int(task_id),
+        "taskname": str(taskname),
+        "status": str(status),
+        "message": message,
+    }
+
+
+@router.post('/run-all/stream', dependencies=[Depends(require_permissions_scoped(TASK_RUN))])
+def post_run_all_tasks_stream(
+    request: Request,
+    payload: RunAllTasksIn | None = None,
+    current: CurrentUser = Depends(get_current_user_scoped),
+):
+    actor_user_id = int(getattr(current.user, "id", 0) or 0)
+    actor_username = str(getattr(current.user, "username", "") or "") or None
+    audit_ip = request.client.host if request.client else None
+    task_specs = _load_run_all_tasks(None if payload is None else payload.task_ids)
+    q: queue.Queue[tuple[str, object]] = queue.Queue()
+    done_sentinel = object()
+
+    def emit_line(line: str) -> None:
+        q.put(("log", line))
+
+    def emit_stage(stage: str) -> None:
+        q.put(("stage", stage))
+
+    def worker() -> None:
+        results: list[dict[str, object]] = []
+        succeeded = failed = skipped = 0
+        try:
+            if not task_specs:
+                emit_line("没有符合条件的追剧任务可执行")
+            for task_id, taskname in task_specs:
+                emit_line(f"开始执行任务 [{task_id}] {taskname}")
+                log = ExecutionLog(emit_line=emit_line, emit_stage=emit_stage)
+                try:
+                    _wtask, execution = _run_one_task_with_postprocessing(
+                        task_id,
+                        log=log,
+                        actor_user_id=actor_user_id,
+                        actor_username=actor_username,
+                        audit_ip=audit_ip,
+                        linked_source="api.tasks.run-all.stream",
+                    )
+                    status = str(getattr(execution, "status", "") or "failed")
+                    message = getattr(execution, "message", None)
+                except Exception as exc:
+                    message = getattr(exc, "message", None) or str(exc).strip() or type(exc).__name__
+                    log.section("异常")
+                    log.line(message)
+                    status = "failed"
+                if status == "success":
+                    succeeded += 1
+                elif status == "skipped":
+                    skipped += 1
+                else:
+                    failed += 1
+                results.append(_run_all_result(task_id, taskname, status, message))
+                emit_line(f"任务 [{task_id}] {taskname} 执行结果: {status} - {message or ''}".rstrip())
+            q.put(("done", {
+                "total": len(results), "succeeded": succeeded, "failed": failed,
+                "skipped": skipped, "results": results,
+            }))
+        finally:
+            q.put(("done_sentinel", done_sentinel))
+
+    threading.Thread(target=worker, daemon=True).start()
+
+    def sse(event: str, data: object) -> bytes:
+        return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n".encode("utf-8")
+
+    def gen():
+        yield sse("init", {
+            "total": len(task_specs),
+            "tasks": [{"task_id": task_id, "taskname": taskname} for task_id, taskname in task_specs],
+            "started_at": datetime.now().isoformat(),
+        })
+        while True:
+            try:
+                kind, value = q.get(timeout=15)
+            except queue.Empty:
+                yield b": ping\n\n"
+                continue
+            if kind == "log":
+                yield sse("log", {"line": str(value)})
+            elif kind == "stage":
+                yield sse("stage", {"stage": str(value)})
+            elif kind == "done":
+                yield sse("done", value)
+            elif kind == "done_sentinel":
+                break
+
+    return StreamingResponse(
+        gen(), media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@router.post('/run-all', dependencies=[Depends(require_permissions_scoped(TASK_RUN))])
+def post_run_all_tasks(
+    request: Request,
+    payload: RunAllTasksIn | None = None,
+    current: CurrentUser = Depends(get_current_user_scoped),
+):
+    actor_user_id = int(getattr(current.user, "id", 0) or 0)
+    actor_username = str(getattr(current.user, "username", "") or "") or None
+    audit_ip = request.client.host if request.client else None
+    task_specs = _load_run_all_tasks(None if payload is None else payload.task_ids)
+    results: list[dict[str, object]] = []
+    succeeded = failed = skipped = 0
+    for task_id, taskname in task_specs:
+        log = ExecutionLog()
+        try:
+            _wtask, execution = _run_one_task_with_postprocessing(
+                task_id,
+                log=log,
+                actor_user_id=actor_user_id,
+                actor_username=actor_username,
+                audit_ip=audit_ip,
+                linked_source="api.tasks.run-all.stream",
+            )
+            status = str(getattr(execution, "status", "") or "failed")
+            message = getattr(execution, "message", None)
+        except Exception as exc:
+            message = getattr(exc, "message", None) or str(exc).strip() or type(exc).__name__
+            status = "failed"
+        if status == "success":
+            succeeded += 1
+        elif status == "skipped":
+            skipped += 1
+        else:
+            failed += 1
+        results.append(_run_all_result(task_id, taskname, status, message))
+    return {
+        "total": len(results), "succeeded": succeeded, "failed": failed,
+        "skipped": skipped, "results": results,
+    }
+
+
+@router.post("/backfill-missing/stream", dependencies=[Depends(require_permissions_scoped(TASK_RUN))])
+def post_backfill_missing_drama_tasks_stream(
+    request: Request,
+    current: CurrentUser = Depends(get_current_user_scoped),
+):
+    """补齐缺集（流式）：逐个任务取链转存，边跑边回进度，最后回汇总。
+
+    同步接口一次请求要跑完全部任务（实测 124 秒），远超前端 50 秒超时；
+    流式接口用工作线程跑、队列回传事件，前端用 fetch 读 SSE，没有 axios 超时，
+    即使跑几分钟也不会被断开。"""
+    from app.services.drama_backfill import (
+        BackfillAlreadyRunningError,
+        backfill_task_summary_line,
+        run_drama_backfill,
+    )
+
+    actor_user_id = int(getattr(current.user, "id", 0) or 0)
+    actor_username = str(getattr(current.user, "username", "") or "") or None
+    audit_actor = audit.user_actor(actor_user_id, actor_username)
+    audit_ip = request.client.host if request.client else None
+    task_specs = _load_run_all_tasks(None)
+    total = len(task_specs)
+    q: queue.Queue[tuple[str, object]] = queue.Queue()
+    done_sentinel = object()
+
+    def worker() -> None:
+        try:
+            with SessionLocal() as db:
+                task_ids = [task_id for task_id, _ in task_specs]
+                tasks = (
+                    db.query(Task).filter(Task.id.in_(task_ids)).order_by(Task.id.asc()).all()
+                    if task_ids
+                    else []
+                )
+
+                def on_progress(event: dict) -> None:
+                    if event.get("type") == "task_start":
+                        missing = event.get("missing") or []
+                        q.put(("log", {"message": f"开始补齐：{event.get('task_name')}（缺 {len(missing)} 集：{'、'.join(missing)}）"}))
+                        q.put(("stage", {"stage": str(event.get("task_name") or ""), "message": f"正在补齐 {event.get('task_name')}"}))
+                    elif event.get("type") == "task_done":
+                        result = event.get("task") or {}
+                        q.put(("progress", {"current": int(event.get("index", 0)) + 1, "total": int(event.get("total", total))}))
+                        q.put(("log", {"message": backfill_task_summary_line(result)}))
+
+                summary = run_drama_backfill(
+                    db, tasks, audit_actor=audit_actor, audit_ip=audit_ip, on_progress=on_progress
+                )
+            done_payload = {
+                **summary,
+                "message": (
+                    f"补齐缺集完成：共 {summary.get('total_missing', 0)} 集缺集，"
+                    f"已补 {summary.get('total_transferred', 0)} 集，"
+                    f"链接里没有 {summary.get('total_missing_in_share', 0)} 集，"
+                    f"失败 {summary.get('total_failed', 0)} 集"
+                ),
+            }
+            q.put(("done", done_payload))
+        except BackfillAlreadyRunningError as exc:
+            q.put(("error", {"message": str(exc)}))
+        except Exception as exc:  # noqa: BLE001 - 流式接口用 error 事件回传异常
+            q.put(("error", {"message": str(exc) or "补齐缺集失败"}))
+        finally:
+            q.put(("done_sentinel", done_sentinel))
+
+    threading.Thread(target=worker, daemon=True).start()
+
+    def sse(event: str, data: object) -> bytes:
+        return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n".encode("utf-8")
+
+    def gen():
+        yield sse(
+            "init",
+            {
+                "total": total,
+                "tasks": [{"task_id": task_id, "taskname": taskname} for task_id, taskname in task_specs],
+                "started_at": datetime.now().isoformat(),
+                "message": f"开始补齐缺集，共 {total} 个追剧任务",
+            },
+        )
+        while True:
+            try:
+                kind, value = q.get(timeout=15)
+            except queue.Empty:
+                yield b": ping\n\n"
+                continue
+            if kind == "done_sentinel":
+                break
+            if kind == "log":
+                yield sse("log", value)
+            elif kind == "stage":
+                yield sse("stage", value)
+            elif kind == "progress":
+                yield sse("progress", value)
+            elif kind == "done":
+                yield sse("done", value)
+            elif kind == "error":
+                yield sse("error", value)
+
+    return StreamingResponse(
+        gen(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@router.post("/backfill-missing", dependencies=[Depends(require_permissions_scoped(TASK_RUN))])
+def post_backfill_missing_drama_tasks(
+    request: Request,
+    current: CurrentUser = Depends(get_current_user_scoped),
+):
+    """一键补齐全部已启用追剧任务的缺集：从快照已存最新集补到 TMDB 最新集。"""
+    from app.services.drama_backfill import BackfillAlreadyRunningError, run_drama_backfill
+
+    actor_user_id = int(getattr(current.user, "id", 0) or 0)
+    actor_username = str(getattr(current.user, "username", "") or "") or None
+    audit_ip = request.client.host if request.client else None
+    task_specs = _load_run_all_tasks(None)
+    with SessionLocal() as db:
+        task_ids = [task_id for task_id, _ in task_specs]
+        tasks = (
+            db.query(Task).filter(Task.id.in_(task_ids)).order_by(Task.id.asc()).all()
+            if task_ids
+            else []
+        )
+        try:
+            return run_drama_backfill(
+                db,
+                tasks,
+                audit_actor=audit.user_actor(actor_user_id, actor_username),
+                audit_ip=audit_ip,
+            )
+        except BackfillAlreadyRunningError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 @router.post('/{task_id:int}/run/stream', dependencies=[Depends(require_permissions_scoped(TASK_RUN))])

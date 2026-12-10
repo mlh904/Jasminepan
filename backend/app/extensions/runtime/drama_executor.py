@@ -1144,9 +1144,18 @@ class DramaTaskExecutor:
         today_episode_filter = bool(self.task_data.get("tmdb_today_episode_filter"))
         min_episode = self._min_episode()
         successful_episodes = self._successful_episodes()
+        if self.task_data.get("tmdb_backfill_episodes") is not None:
+            min_episode = None
+            successful_episodes = set()
         if min_episode is not None:
             self._line(f"仅转存此集之后：从第 {min_episode} 集开始")
         effective_ignore_extension = self._effective_ignore_extension()
+        backfill_episodes = {
+            (int(item[0]), int(item[1]))
+            for item in (self.task_data.get("tmdb_backfill_episodes") or [])
+            if isinstance(item, (list, tuple)) and len(item) >= 2
+        }
+        backfill_planned: set[tuple[int, int]] = set()
         today_episodes = {
             (int(item[0]), int(item[1]))
             for item in (self.task_data.get("tmdb_today_episodes") or [])
@@ -1202,7 +1211,7 @@ class DramaTaskExecutor:
             if search_re and not search_re.search(origin_name):
                 continue
             season_number = episode_number = None
-            if today_episode_filter or resource_season is not None or min_episode is not None or successful_episodes:
+            if today_episode_filter or resource_season is not None or min_episode is not None or successful_episodes or backfill_episodes:
                 from app.extensions.runtime.guessit_fallback import guessit_episode_numbers
 
                 season_number, episode_number = guessit_episode_numbers(
@@ -1229,6 +1238,11 @@ class DramaTaskExecutor:
                         )
                         continue
                     self.today_episode_source_matches += 1
+            if backfill_episodes:
+                if season_number is None or episode_number is None:
+                    continue
+                if (int(season_number), int(episode_number)) not in backfill_episodes:
+                    continue
             if min_episode is not None or successful_episodes:
                 if episode_number is None:
                     if min_episode is not None and str(tmdb_media_type or "").strip().lower() == "tv":
@@ -1300,6 +1314,8 @@ class DramaTaskExecutor:
                     file_name_re = mr.sub(pattern, replace, origin_name)
             _hist_hit = self._is_history_transferred(origin_name=origin_name, target_name=file_name_re)
             _dest_exists = mr.is_exists(file_name_re, dest_filename_list, effective_ignore_extension and not _is_dir(raw))
+            if season_number is not None and episode_number is not None:
+                backfill_planned.add((int(season_number), int(episode_number)))
             if _hist_hit and _dest_exists:
                 self._line(f"跳过: 历史已转存 origin={origin_name} target={file_name_re}")
                 if today_episode_filter:
@@ -1308,6 +1324,8 @@ class DramaTaskExecutor:
             if _hist_hit and not _dest_exists:
                 self._line(f"历史已转存但目标目录未找到 {file_name_re}，重新转存")
             if mr.is_exists(file_name_re, dest_filename_list, effective_ignore_extension and not _is_dir(raw)):
+                if season_number is not None and episode_number is not None:
+                    backfill_planned.add((int(season_number), int(episode_number)))
                 suffix = "（忽略扩展名）" if effective_ignore_extension else ""
                 self._line(f"跳过: 目标目录已有同名文件{suffix} {file_name_re}")
                 if today_episode_filter:
@@ -1361,6 +1379,9 @@ class DramaTaskExecutor:
                     target_name=str(f["file_name_re"]),
                 )
             )
+        if backfill_episodes:
+            for _season, _episode in sorted(backfill_episodes - backfill_planned):
+                self._line(f"补齐缺集：S{_season:02d}E{_episode:02d} 分享链接中没有该集，跳过")
         return plan
 
     def _rename_one(self, *, fid: str, origin: str, target: str) -> bool:

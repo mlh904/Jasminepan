@@ -78,6 +78,30 @@ def _parse_auto_delete_on_complete(value):
     return bool(value)
 
 
+def _configure_drama_transfer_scope(task_data, backfill_episodes, log):
+    extra = dict(task_data.get("extra") or {})
+    if backfill_episodes is not None:
+        extra["transfer_scope"] = "all"
+        extra["allow_once"] = True
+        task_data["tmdb_backfill_episodes"] = [[int(season), int(episode)] for season, episode in backfill_episodes]
+        task_data["startfid"] = ""
+        task_data["skip_transferred_history_enabled"] = False
+        log.line("补齐缺集：转存范围为全部缺集，不受当天集和运行星期限制")
+    task_data["extra"] = extra
+    runweek_mode = str(extra.get("runweek_mode") or "manual").strip().lower()
+    requested_transfer_scope = str(extra.get("transfer_scope") or "").strip().lower()
+    if requested_transfer_scope not in {"today", "all"}:
+        requested_transfer_scope = ""
+    transfer_scope_explicit = bool(requested_transfer_scope)
+    today_episode_filter = (
+        requested_transfer_scope == "today" if transfer_scope_explicit else runweek_mode == "auto"
+    )
+    task_data["tmdb_transfer_scope"] = requested_transfer_scope or None
+    task_data["tmdb_transfer_scope_explicit"] = transfer_scope_explicit
+    task_data["tmdb_today_episode_filter"] = today_episode_filter
+    return extra, runweek_mode, requested_transfer_scope, transfer_scope_explicit, today_episode_filter
+
+
 def _drama_min_episode(task_data):
     if not isinstance(task_data, dict):
         return None
@@ -438,34 +462,15 @@ class TaskExecutor:
         if not isinstance(payload, dict) or not payload:
             return (status or None, None, None)
         status = str(payload.get("status") or status or "").strip()
-        last = payload.get("last_episode_to_air") or {}
-        last_season = last.get("season_number") if isinstance(last, dict) else None
-        last_episode = last.get("episode_number") if isinstance(last, dict) else None
+        task_data["tmdb_run_detail"] = {"detail": payload}
         extra = task_data.get("extra") or {}
-        resource_season = None
-        if isinstance(extra, dict) and extra.get("resource_season") is not None:
-            try:
-                resource_season = int(extra.get("resource_season"))
-            except (TypeError, ValueError):
-                resource_season = None
-        seasons = payload.get("seasons") or []
-        def _episode_count(season_number):
-            for item in seasons:
-                if not isinstance(item, dict):
-                    continue
-                try:
-                    if int(item.get("season_number")) == season_number:
-                        return int(item.get("episode_count"))
-                except (TypeError, ValueError):
-                    continue
-            return None
-        if resource_season is not None:
-            if last_season is not None and int(last_season) == resource_season and last_episode is not None:
-                return (status or None, int(last_season), int(last_episode))
-            return (status or None, resource_season, _episode_count(resource_season))
-        if last_season is None or last_episode is None:
-            return (status or None, None, None)
-        return (status or None, int(last_season), int(last_episode))
+        try:
+            resource_season = int(extra["resource_season"]) if extra.get("resource_season") is not None else None
+        except (TypeError, ValueError):
+            resource_season = None
+        from app.services.drama_backfill import latest_aired_episode
+        latest = latest_aired_episode(payload, datetime.now(ZoneInfo("Asia/Shanghai")).date().isoformat(), resource_season)
+        return (status or None, *latest) if latest else (status or None, None, None)
 
     def _maybe_auto_delete_completed_drama_task(self, *, task, task_data, log, has_new_files, persist_execution):
         """订阅完成后自动删除：仅在勾选且确实完成时删，先记一条日志再删。"""
@@ -792,6 +797,7 @@ class TaskExecutor:
         allow_drama_plugins: bool = False,
         keep_runtime_tree: bool = False,
         repair_banned_after: bool = False,
+    backfill_episodes: list[tuple[int, int]] | None = None,
         audit_actor: Any = None,
         audit_source: str = audit.SOURCE_MANUAL,
         audit_ip: str | None = None,
@@ -810,6 +816,7 @@ class TaskExecutor:
                 allow_drama_plugins=allow_drama_plugins,
                 keep_runtime_tree=keep_runtime_tree,
                 repair_banned_after=repair_banned_after,
+            backfill_episodes=backfill_episodes,
             )
         except Exception as exc:
             if audit_enabled:
@@ -904,6 +911,7 @@ class TaskExecutor:
         allow_drama_plugins: bool = False,
         keep_runtime_tree: bool = False,
         repair_banned_after: bool = False,
+    backfill_episodes: list[tuple[int, int]] | None = None,
     ) -> TaskExecution:
         if not task.enabled:
             raise bad_request('TASK_DISABLED', '任务已禁用')
@@ -952,23 +960,11 @@ class TaskExecutor:
             task_data["skip_transferred_history_enabled"] = False
         task_data["transferred_history"] = _normalize_transferred_history(task_data.get("transferred_history"))
 
-        if str(getattr(task, "task_type", "") or "") == "drama":
-            extra = task_data.get("extra") or {}
-            runweek_mode = str(extra.get("runweek_mode") or "manual").strip().lower()
-            requested_transfer_scope = str(extra.get("transfer_scope") or "").strip().lower()
-            if requested_transfer_scope not in {"today", "all"}:
-                requested_transfer_scope = ""
-            transfer_scope_explicit = bool(requested_transfer_scope)
-            today_episode_filter = (
-                requested_transfer_scope == "today"
-                if transfer_scope_explicit
-                else runweek_mode == "auto"
-            )
-            task_data["tmdb_transfer_scope"] = requested_transfer_scope or None
-            task_data["tmdb_transfer_scope_explicit"] = transfer_scope_explicit
-            task_data["tmdb_today_episode_filter"] = today_episode_filter
-        task_data["tmdb_min_episode"] = _drama_min_episode(task_data)
-        task_data["tmdb_auto_delete_on_complete"] = _drama_auto_delete_on_complete(task_data)
+        extra, runweek_mode, requested_transfer_scope, transfer_scope_explicit, today_episode_filter = _configure_drama_transfer_scope(task_data, backfill_episodes, log)
+        task_data["tmdb_min_episode"] = None if backfill_episodes is not None else _drama_min_episode(task_data)
+        task_data["tmdb_auto_delete_on_complete"] = False if backfill_episodes is not None else _drama_auto_delete_on_complete(task_data)
+        if backfill_episodes is not None:
+            extra["auto_delete_on_complete"] = False
         if task_data["tmdb_min_episode"] is not None:
             log.line(f"仅转存此集之后：从第 {task_data['tmdb_min_episode']} 集开始，之前的集不转存")
         try:

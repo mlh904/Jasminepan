@@ -13,7 +13,7 @@ import {
   AlertDialogAction,
   AlertDialogCancel,
 } from '@/components/ui/alert-dialog'
-import { Plus, Search, Film, Play, Wrench, Square, Camera, HardDrive, User, HelpCircle, X, CalendarCheck, Save, Clapperboard } from 'lucide-vue-next'
+import { Plus, Search, Film, Play, Wrench, Square, Camera, HardDrive, User, HelpCircle, X, CalendarCheck, Save, Clapperboard, ListChecks } from 'lucide-vue-next'
 import TaskCard from '@/components/business/drama/TaskCard.vue'
 import DramaTaskLauncher from '@/components/business/drama/DramaTaskLauncher.vue'
 import { useTasksQuery, useTaskSchedulerSettingQuery } from '@/hooks/queries/tasks'
@@ -28,13 +28,21 @@ import {
 } from '@/hooks/mutations/tasks'
 import { useToast } from '@/composables/useToast'
 import { useDramaTaskLauncher } from '@/composables/useDramaTaskLauncher'
-import type { TaskItem } from '@/types/tasks'
+import type { BackfillMissingEpisodesResponse, TaskItem } from '@/types/tasks'
 import { useDriveAccountsQuery } from '@/hooks/queries/extensions'
 import { getDriveTypeLabel } from '@/utils/driveType'
 import { resolveTaskAccount, type ResolvedTaskAccount } from '@/utils/taskAccount'
 
 const { toast } = useToast()
-const launcher = useDramaTaskLauncher()
+const launcher = useDramaTaskLauncher({
+  onStreamDone: (payload, kind) => {
+    if (kind !== 'backfill' || !payload || typeof payload !== 'object') return
+    const summary = payload as BackfillMissingEpisodesResponse
+    if (typeof summary.total_missing !== 'number' || !Array.isArray(summary.tasks)) return
+    backfillResult.value = summary
+    toast.success(`补齐缺集完成：已补 ${summary.total_transferred ?? 0} 集`)
+  },
+})
 
 const searchQuery = ref('')
 const selectedDriveType = ref('')
@@ -57,6 +65,7 @@ const stopMutation = useStopCompletedMutation()
 const syncMutation = useSyncSnapshotsMutation()
 const schedulerMutation = useUpdateSchedulerMutation()
 const runAllMutation = useRunAllTasksMutation()
+const backfillResult = ref<BackfillMissingEpisodesResponse | null>(null)
 
 // Scheduler form
 const schedulerForm = reactive({
@@ -254,6 +263,7 @@ const categoryCounts = computed(() => {
 
 // --- Batch actions ---
 function handleRunAll() {
+  launcher.streamKind.value = 'run-all'
   launcher.streamLogTitle.value = '执行全部：日志'
   launcher.streamLogUrl.value = '/api/tasks/run-all/stream'
   launcher.streamLogMethod.value = 'POST'
@@ -280,6 +290,18 @@ function handleSyncSnapshots() {
     onSuccess: () => toast.success('同步快照完成'),
     onError: (e: any) => toast.error(e?.message || '同步快照失败'),
   })
+}
+
+function handleBackfillMissing() {
+  // 走流式接口：逐个任务转存，边跑边回进度，最后回汇总；
+  // 同步接口一次要跑 124 秒，早就超过前端 50 秒超时。
+  backfillResult.value = null
+  launcher.streamKind.value = 'backfill'
+  launcher.streamLogTitle.value = '补齐缺集：日志'
+  launcher.streamLogUrl.value = '/api/tasks/backfill-missing/stream'
+  launcher.streamLogMethod.value = 'POST'
+  launcher.streamLogBody.value = null
+  launcher.showStreamLog.value = true
 }
 
 // --- Scheduler ---
@@ -472,6 +494,9 @@ function handleToggleStatus(task: TaskItem) {
         <Button size="sm" variant="outline" class="rounded-full" :disabled="syncMutation.isPending.value" @click="handleSyncSnapshots">
           <Camera class="mr-1 h-3.5 w-3.5" /> 同步快照
         </Button>
+        <Button size="sm" variant="outline" class="rounded-full" :disabled="launcher.showStreamLog.value && launcher.streamKind.value === 'backfill'" @click="handleBackfillMissing">
+          <ListChecks class="mr-1 h-3.5 w-3.5" /> 补齐缺集
+        </Button>
         <div class="ml-auto flex items-center gap-2">
           <Button v-if="hasActiveFilters" size="sm" variant="ghost" class="rounded-full" @click="clearFilters">
             清空筛选
@@ -481,6 +506,29 @@ function handleToggleStatus(task: TaskItem) {
             新建任务
           </Button>
         </div>
+      </div>
+
+      <!-- 补齐缺集汇总 -->
+      <div v-if="backfillResult" class="glass-panel mb-5 px-4 py-3">
+        <div class="flex items-center justify-between gap-2">
+          <div class="text-sm font-medium">
+            补齐缺集完成：共 {{ backfillResult.total_missing }} 集缺集，已补 {{ backfillResult.total_transferred }} 集，链接里没有 {{ backfillResult.total_missing_in_share }} 集，失败 {{ backfillResult.total_failed }} 集
+          </div>
+          <Button size="sm" variant="ghost" class="rounded-full" @click="backfillResult = null">关闭</Button>
+        </div>
+        <ul class="mt-2 space-y-1.5 text-xs">
+          <li v-for="task in backfillResult.tasks" :key="task.task_id" class="leading-relaxed">
+            <span class="font-medium">{{ task.task_name }}</span>
+            <span v-if="task.snapshot_latest || task.tmdb_latest">（快照 {{ task.snapshot_latest || '—' }} → TMDB 最新 {{ task.tmdb_latest || '—' }}）</span>
+            <template v-if="task.status === 'skipped' || task.status === 'no_missing'">：{{ task.message }}</template>
+            <template v-else>
+              <span v-if="task.transferred.length">：已补 {{ task.transferred.length }} 集（{{ task.transferred.join('、') }}）</span>
+              <span v-if="task.missing_in_share.length">；链接里没有 {{ task.missing_in_share.length }} 集（{{ task.missing_in_share.join('、') }}）</span>
+              <span v-if="task.failed.length">；失败 {{ task.failed.length }} 集（{{ task.failed.join('、') }}）</span>
+              <span v-if="task.status === 'failed' && task.message">；{{ task.message }}</span>
+            </template>
+          </li>
+        </ul>
       </div>
 
       <!-- Global filters -->

@@ -104,6 +104,28 @@ export type StopCompletedDramaTasksResponse = {
   task_ids: number[]
 }
 
+export type BackfillMissingTaskResult = {
+  task_id: number
+  task_name: string
+  status: string
+  message: string
+  snapshot_latest: string | null
+  tmdb_latest: string | null
+  missing: string[]
+  transferred: string[]
+  missing_in_share: string[]
+  failed: string[]
+}
+
+export type BackfillMissingEpisodesResponse = {
+  tasks: BackfillMissingTaskResult[]
+  total_tasks: number
+  total_missing: number
+  total_transferred: number
+  total_missing_in_share: number
+  total_failed: number
+}
+
 export type SharePreviewItem = {
   fid: string
   fid_token?: string | null

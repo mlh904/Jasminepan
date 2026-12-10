@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from datetime import datetime
 from zoneinfo import ZoneInfo
 import json
@@ -15,6 +16,20 @@ from app.models.drive_account import DriveAccount
 from app.models.task import Task
 from app.models.task_savepath_snapshot import TaskSavepathSnapshot
 from app.services.tmdb_cache import get_tmdb_detail_cached
+
+
+logger = logging.getLogger(__name__)
+
+
+def preserve_saved_progress(previous, observed):
+    """同步目录现状不能将已确认的快照进度写低；不读取成功凭证。"""
+    old_s, old_e, _ = previous
+    new_s, new_e, _ = observed
+    if new_s is None or new_e is None:
+        return previous
+    if old_s is not None and old_e is not None and (int(old_s), int(old_e)) > (int(new_s), int(new_e)):
+        return previous
+    return observed
 
 
 _VIDEO_EXTS = {
@@ -331,6 +346,10 @@ def record_successful_transfers(
     row = db.execute(
         select(TaskSavepathSnapshot).where(TaskSavepathSnapshot.task_uid == uid)
     ).scalar_one_or_none()
+    # 进度来自本轮实际转存结果，不从历史凭证反推；文件随后移走也不会丢失起点。
+    latest_key = max(clean_episodes)
+    latest_names = names_by_episode.get(latest_key) or []
+    latest_progress = (*latest_key, str(latest_names[-1]) if latest_names else None)
     if row is None:
         merged = _normalize_successful_transfers(new_records)
         row = TaskSavepathSnapshot(
@@ -341,9 +360,9 @@ def record_successful_transfers(
             files_json=json.dumps([], ensure_ascii=False),
             file_count=0,
             total_size=None,
-            saved_latest_season=None,
-            saved_latest_episode=None,
-            saved_latest_name=None,
+            saved_latest_season=latest_progress[0],
+            saved_latest_episode=latest_progress[1],
+            saved_latest_name=latest_progress[2],
             successful_transfers_json=json.dumps(merged, ensure_ascii=False),
             captured_at=datetime.now(),
         )
@@ -354,6 +373,9 @@ def record_successful_transfers(
             getattr(row, "successful_transfers_json", None)
         ),
         new_records,
+    )
+    row.saved_latest_season, row.saved_latest_episode, row.saved_latest_name = preserve_saved_progress(
+        (row.saved_latest_season, row.saved_latest_episode, row.saved_latest_name), latest_progress
     )
     row.successful_transfers_json = json.dumps(merged, ensure_ascii=False)
     if task_execution_id is not None:
@@ -378,7 +400,7 @@ def record_successful_transfers_from_names(
             continue
         season, episode = guessit_episode_numbers(str(name))
         if season is None or episode is None:
-            match = re.search("[Ss]" + chr(92) + "d{1,2}[Ee]" + chr(92) + "d{1,3}", str(name))
+            match = re.search(r"[Ss](\d{1,2})[Ee](\d{1,3})", str(name))
             if match is None:
                 continue
             season, episode = int(match.group(1)), int(match.group(2))
@@ -410,7 +432,7 @@ def resolve_saved_latest_progress(
     files: list[dict[str, Any]],
 ) -> tuple[int | None, int | None, str | None]:
     uid = str(task_uid or "").strip()
-    if not uid or not files:
+    if not uid:
         return None, None, None
 
     task = db.execute(select(Task).where(Task.task_uid == uid)).scalars().first()
@@ -460,9 +482,10 @@ def resolve_saved_latest_progress(
         if best_key is None or key > best_key:
             best_key = key
             best_name = name
-    if best_key is None:
-        return None, None, None
-    return int(best_key[0]), int(best_key[1]), best_name
+    if best_key is not None:
+        return int(best_key[0]), int(best_key[1]), best_name
+
+    return None, None, None
 
 
 def upsert_task_savepath_snapshot(
@@ -524,9 +547,11 @@ def upsert_task_savepath_snapshot(
     row.files_json = files_json
     row.file_count = file_count
     row.total_size = total_size
-    row.saved_latest_season = saved_latest_season
-    row.saved_latest_episode = saved_latest_episode
-    row.saved_latest_name = saved_latest_name
+    previous = (row.saved_latest_season, row.saved_latest_episode, row.saved_latest_name)
+    observed = (saved_latest_season, saved_latest_episode, saved_latest_name)
+    kept = preserve_saved_progress(previous, observed)
+    row.saved_latest_season, row.saved_latest_episode, row.saved_latest_name = kept
+    logger.info("快照同步 task_uid=%s previous=%s observed=%s saved=%s files=%s", uid, previous[:2], observed[:2], kept[:2], file_count)
     if successful_transfers is not None:
         # 捕获只刷新目标目录现状；成功记录是凭证，合并保留，永不因文件移走而清除。
         row.successful_transfers_json = json.dumps(
@@ -606,6 +631,10 @@ def capture_and_upsert_snapshot(
                 emit_line(f"保存路径快照: 扫描剧名目录 {path}")
             files.extend(fetch_savepath_files(adapter, path, root_fid=fid))
         normalized = roots[0][0]
+        if not files:
+            if emit_line:
+                emit_line("保存路径快照: 目录为空，保留原快照")
+            return None
     except Exception as e:
         if emit_line:
             emit_line(f"保存路径快照: 失败（{str(e)}）")

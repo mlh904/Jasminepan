@@ -20,7 +20,7 @@ const props = withDefaults(defineProps<Props>(), {
 
 const emit = defineEmits<{
   'update:visible': [value: boolean]
-  done: []
+  done: [payload: unknown]
 }>()
 
 type Status = 'idle' | 'connecting' | 'running' | 'done' | 'error'
@@ -53,6 +53,8 @@ function scrollToBottom() {
   }
 }
 
+const donePayload = ref<unknown>(null)
+
 const { start, stop } = useStreamLog({
   url: computed(() => props.url),
   method: computed(() => props.method),
@@ -76,6 +78,7 @@ const { start, stop } = useStreamLog({
         break
       case 'done':
         status.value = 'done'
+        donePayload.value = data
         addLog('done', data.message || '执行完成')
         break
       case 'error':
@@ -88,7 +91,7 @@ const { start, stop } = useStreamLog({
     if (status.value !== 'error') {
       status.value = 'done'
     }
-    emit('done')
+    emit('done', donePayload.value)
   },
   onError(err: Error) {
     status.value = 'error'
@@ -100,6 +103,7 @@ function startConnection() {
   status.value = 'connecting'
   logs.value = []
   progress.value = null
+  donePayload.value = null
   start()
 }
 

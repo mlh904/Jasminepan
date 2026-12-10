@@ -12,6 +12,7 @@ import {
   runAllDramaTasks,
   checkTaskShareUrls,
   activateTaskShareUrl,
+  backfillMissingDramaEpisodes,
 } from '@/api/tasks'
 
 export function useCreateTaskMutation() {
@@ -91,6 +92,14 @@ export function useUpdateSchedulerMutation() {
 export function useRunAllTasksMutation() {
   return useMutation({
     mutationFn: runAllDramaTasks,
+  })
+}
+
+export function useBackfillMissingEpisodesMutation() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: backfillMissingDramaEpisodes,
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['tasks'] }) },
   })
 }
 
