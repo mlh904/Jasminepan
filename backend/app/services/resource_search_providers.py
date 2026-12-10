@@ -577,6 +577,28 @@ class JuheProvider(SearchProvider):
         items: list[dict[str, Any]] = []
         link_set: set[str] = set()
         dropped = 0
+
+        def _emit(url: str, result: dict[str, Any]) -> None:
+            url = str(url or "").strip()
+            if not url or url in link_set:
+                return
+            if _juhe_host(url) not in JUHE_ALLOWED_HOSTS:
+                dropped += 1
+                return
+            link_set.add(url)
+            items.append(
+                {
+                    "shareurl": url,
+                    "taskname": str(result.get("title") or ""),
+                    "content": str(result.get("desc") or ""),
+                    "datetime": str(result.get("times") or ""),
+                    "channel": str(result.get("type") or ""),
+                    "source": "Juhe",
+                    "source_key": "juhe",
+                }
+            )
+
+        # 直链分组：结果项的 url 就是分享链接。
         for group_name in ("yisou", "docs", "pan123", "yingpanshe"):
             group = data.get(group_name)
             if not isinstance(group, dict):
@@ -585,26 +607,21 @@ class JuheProvider(SearchProvider):
             if not isinstance(results, list):
                 continue
             for result in results:
+                if isinstance(result, dict):
+                    _emit(str(result.get("url") or ""), result)
+
+        # INME 分组：结果项的 url 是站内页，真实分享链接在 links[] 子数组。
+        inme_group = data.get("inme")
+        if isinstance(inme_group, dict) and isinstance(inme_group.get("results"), list):
+            for result in inme_group["results"]:
                 if not isinstance(result, dict):
                     continue
-                url = str(result.get("url") or "").strip()
-                if not url or url in link_set:
+                links = result.get("links")
+                if not isinstance(links, list):
                     continue
-                if _juhe_host(url) not in JUHE_ALLOWED_HOSTS:
-                    dropped += 1
-                    continue
-                link_set.add(url)
-                items.append(
-                    {
-                        "shareurl": url,
-                        "taskname": str(result.get("title") or ""),
-                        "content": str(result.get("desc") or ""),
-                        "datetime": str(result.get("times") or ""),
-                        "channel": str(result.get("type") or ""),
-                        "source": "Juhe",
-                        "source_key": "juhe",
-                    }
-                )
+                for link in links:
+                    if isinstance(link, dict):
+                        _emit(str(link.get("url") or ""), result)
         if dropped:
             logger.debug("[juhe] 已过滤 %s 条不在白名单域名的结果", dropped)
         return ProviderResult(items=items)
