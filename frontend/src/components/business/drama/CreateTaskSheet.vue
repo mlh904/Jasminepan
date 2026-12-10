@@ -69,7 +69,7 @@ const state = reactive({
   runweek_mode: 'manual' as 'auto' | 'manual',
   runweek: [] as number[],
   resource_season: null as number | null,
-  transfer_scope: 'today' as 'today' | 'all' | 'legacy',
+  transfer_scope: 'all' as 'today' | 'all' | 'legacy',
   transfer_scope_explicit: true,
     min_episode: null as number | null,
     auto_delete_on_complete: false,
@@ -401,7 +401,7 @@ function resetForm() {
   state.runweek_mode = 'manual'
   state.runweek = []
   state.resource_season = null
-  state.transfer_scope = 'today'
+  state.transfer_scope = 'all'
   state.transfer_scope_explicit = true
   state.min_episode = null
   state.auto_delete_on_complete = false
