@@ -579,6 +579,7 @@ class JuheProvider(SearchProvider):
         dropped = 0
 
         def _emit(url: str, result: dict[str, Any]) -> None:
+            nonlocal dropped
             url = str(url or "").strip()
             if not url or url in link_set:
                 return

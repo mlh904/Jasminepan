@@ -1,0 +1,168 @@
+"""聚合资源搜索不变量回归（源自历次真实 bug，纯逻辑测试，不依赖网络/数据库）。
+
+每条测试对应一个曾经在线上发生过的故障，修复后不得再回退：
+  INV-1 闭合变量：聚合结果混入白名单外域名时，过滤计数不崩溃（疾风劲草 0 结果 bug）
+  INV-2 INME 分组：links[] 子数组中的分享链接必须进入结果（云初令 INME 资源缺失 bug）
+  INV-3 直链分组：yisou/yingpanshe 的 url 直链正常进入结果（基线行为）
+  INV-4 去重：同一分享链接出现多次只保留一条
+  INV-5 白名单：非白名单域名永不进入结果（转存安全边界）
+  INV-6 容错：分组缺失/结果非列表/条目非字典等脏结构不崩溃
+  INV-7 今日集安全检查：剧名开头的目标名（云初令.S01E06.iso）必须能解析出季集号
+  INV-8 默认转存范围：新建追剧任务默认 transfer_scope=all（today 依赖 TMDB 当天集，易漏）
+"""
+from __future__ import annotations
+
+import importlib.util
+import re
+import sys
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parent
+
+
+def _load_providers_module():
+    spec = importlib.util.spec_from_file_location(
+        "rsp", ROOT / "backend/app/services/resource_search_providers.py"
+    )
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules.setdefault("app", type(sys)("app"))
+    sys.modules.setdefault("app.services", type(sys)("app.services"))
+    sys.modules["rsp"] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _group(results):
+    return {"ok": True, "total": len(results), "results": results}
+
+
+def _search_with_payload(mod, payload, keyword="测试"):
+    captured = {}
+
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return payload
+
+    with patch.object(mod.requests, "get", return_value=FakeResponse()) as m:
+        result = mod.JuheProvider().search(keyword, 1, config={"server": "http://agg.test/"})
+        captured["url"] = m.call_args
+    return result
+
+
+class SearchInvariants(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.mod = _load_providers_module()
+
+    def test_inv1_dirty_link_must_not_crash(self):
+        """INV-1: 混入非白名单链接时不得抛 UnboundLocalError（疾风劲草 bug）。"""
+        payload = {
+            "pan123": _group([{"title": "求剧帖", "url": "https://www.123panfx.com/?thread-1.htm"}]),
+            "yisou": _group([{"title": "疾风劲草", "url": "https://yun.139.com/shareweb/#/w/i/abc"}]),
+        }
+        result = _search_with_payload(self.mod, payload, "疾风劲草")
+        urls = [x["shareurl"] for x in result.items]
+        self.assertEqual(urls, ["https://yun.139.com/shareweb/#/w/i/abc"])
+
+    def test_inv2_inme_links_extracted(self):
+        """INV-2: INME 的 links[] 子数组链接必须进入结果（云初令 bug）。"""
+        payload = {
+            "inme": _group([{
+                "title": "云初令 (2026)",
+                "url": "https://inme.anivixe.com/media/ycl/",
+                "desc": "INME 收录 · 移动云盘",
+                "times": "2026",
+                "type": "电视剧",
+                "links": [
+                    {"pan": "移动", "url": "https://yun.139.com/shareweb/#/w/i/inme1"},
+                    {"pan": "移动", "url": "https://yun.139.com/shareweb/#/w/i/inme2"},
+                ],
+            }]),
+        }
+        result = _search_with_payload(self.mod, payload, "云初令")
+        urls = [x["shareurl"] for x in result.items]
+        self.assertIn("https://yun.139.com/shareweb/#/w/i/inme1", urls)
+        self.assertIn("https://yun.139.com/shareweb/#/w/i/inme2", urls)
+
+    def test_inv3_direct_groups_baseline(self):
+        """INV-3: yisou/yingpanshe 直链行为不回退。"""
+        payload = {
+            "yisou": _group([{"title": "A剧", "url": "https://yun.139.com/shareweb/#/w/i/aaa"}]),
+            "yingpanshe": _group([{"title": "B剧", "url": "https://pan.quark.cn/s/bbb"}]),
+        }
+        result = _search_with_payload(self.mod, payload)
+        self.assertEqual(len(result.items), 2)
+
+    def test_inv4_dedup_same_url(self):
+        """INV-4: 同一链接多来源重复时只保留一条。"""
+        url = "https://yun.139.com/shareweb/#/w/i/dup"
+        payload = {
+            "yisou": _group([{"title": "A", "url": url}]),
+            "yingpanshe": _group([{"title": "B", "url": url}]),
+        }
+        result = _search_with_payload(self.mod, payload)
+        self.assertEqual(len(result.items), 1)
+
+    def test_inv5_whitelist_never_bypassed(self):
+        """INV-5: 任意分组中的非白名单域名不得进入结果（安全边界）。"""
+        payload = {
+            "yisou": _group([
+                {"title": "x", "url": "https://evil.example.com/s/1"},
+                {"title": "ok", "url": "https://pan.quark.cn/s/good"},
+            ]),
+            "inme": _group([{"title": "y", "links": [{"pan": "?", "url": "https://evil2.example.com/s"}]}]),
+        }
+        result = _search_with_payload(self.mod, payload)
+        for item in result.items:
+            host = self.mod._juhe_host(item["shareurl"])
+            self.assertIn(host, self.mod.JUHE_ALLOWED_HOSTS)
+
+    def test_inv6_malformed_structure_never_crashes(self):
+        """INV-6: 脏结构（缺组/非列表/非字典/None 链接）不崩溃、不产空条目。"""
+        payload = {
+            "yisou": {"ok": True, "results": "不是列表"},
+            "docs": _group([None, 42, {"title": "t", "url": None}, {"title": "ok", "url": "https://yun.139.com/shareweb/#/w/i/ok1"}]),
+            "pan123": "整个组不是字典",
+            "inme": _group([{"title": "no-links"}, {"title": "bad-links", "links": "x"}, {"title": "none-link", "links": [None]}]),
+        }
+        result = _search_with_payload(self.mod, payload)
+        self.assertEqual([x["shareurl"] for x in result.items], ["https://yun.139.com/shareweb/#/w/i/ok1"])
+
+    def test_inv7_leading_title_name_still_parses_episode(self):
+        """INV-7: 剧名开头的目标名必须能解析季集号（云初令安全中止 bug）。
+
+        安全检查用的是任意位置 re.search；此测试锁定该解析语义，
+        防止将来有人改回 ^ 锚定。
+        """
+        drama_src = (ROOT / "backend/app/extensions/runtime/drama_executor.py").read_text(encoding="utf-8")
+        # 1) 检查代码里今日集解析用的是 re.search 而非 re.match/^ 锚定
+        zone = drama_src[drama_src.index("unexpected_plan_items"):drama_src.index("grouped_plans")]
+        self.assertNotRe.search if False else None  # noqa
+        m = re.search(r're\.search\(r"S\(\\d\+\)E\(\\d\+\)"', zone)
+        self.assertIsNotNone(m, "今日集安全检查必须用 re.search 任意位置解析（云初令 bug 回归）")
+        self.assertNotIn("re.match(r\"^S", zone, "不得回退为开头锚定解析")
+        # 2) 解析语义本身：剧名前缀 / 纯 SxxExx / 带扩展名都能解析
+        for name, expect in [
+            ("云初令.S01E06.iso", (1, 6)),
+            ("S01E07.iso", (1, 7)),
+            ("YUNCHU.S01E07.iso", (1, 7)),
+        ]:
+            got = re.search(r"S(\d+)E(\d+)", name, re.IGNORECASE)
+            self.assertEqual((int(got.group(1)), int(got.group(2))), expect, name)
+
+    def test_inv8_default_transfer_scope_is_all(self):
+        """INV-8: 新建追剧任务默认 transfer_scope=all（多喜一家人/此刻的生活卡 today bug 回归）。"""
+        sheet = (ROOT / "frontend/src/components/business/drama/CreateTaskSheet.vue").read_text(encoding="utf-8")
+        self.assertIn("transfer_scope: 'all'", sheet, "新建任务初始默认值必须是 all")
+        self.assertIn("state.transfer_scope = 'all'", sheet, "resetForm 重置后必须回到 all")
+        # 不变量：today 只允许出现在逻辑判断，不允许再当默认值
+        self.assertNotIn("transfer_scope: 'today'", sheet, "不得回退为 today 默认值")
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
