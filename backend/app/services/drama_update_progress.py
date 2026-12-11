@@ -25,9 +25,28 @@ def _parse_air_date(value: Any) -> date | None:
 
 
 def resolve_tmdb_latest_aired_episode(details: dict[str, Any] | None) -> tuple[int | None, int | None, str | None]:
+    """解析 TMDB「最新已播集」（播出日 <= 今天的最后一集）。
+
+    不能只看 next/last_episode_to_air：当天首播多集的剧（如梦响年代
+    E01-E08 同日首播），TMDB 的 next_episode_to_air 停在首集 E01、
+    last_episode_to_air 可能为空，单点数据会低估进度。
+    与 drama_backfill.latest_aired_episode 保持同一语义：
+    扫 seasons_full 全部集，排除未来集，取最大季集号。
+    """
     if not isinstance(details, dict):
         return None, None, "TMDB 缓存缺失"
 
+    # 优先复用补齐缺集模块的统一实现（ seasons_full 全扫 + 未来集排除）
+    try:
+        from app.services.drama_backfill import latest_aired_episode
+
+        latest = latest_aired_episode(details, datetime.now().date().isoformat())
+        if latest is not None:
+            return int(latest[0]), int(latest[1]), None
+    except Exception:
+        pass
+
+    # seasons_full 不可用时的兜底：沿用单点数据（行为与旧版一致）
     next_ep = details.get("next_episode_to_air") if isinstance(details.get("next_episode_to_air"), dict) else None
     last_ep = details.get("last_episode_to_air") if isinstance(details.get("last_episode_to_air"), dict) else None
 

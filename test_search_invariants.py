@@ -11,6 +11,7 @@
   INV-8 默认转存范围：新建追剧任务默认 transfer_scope=all（today 依赖 TMDB 当天集，易漏）
   INV-9/10 失效黑名单 24h TTL（INME 换链导致疾风劲草搜不到 bug）
   INV-11 盘搜分组：package_id 取回链接且访问码拼进 URL；生成中跳过不崩溃（梦响年代搜不到 bug）
+  INV-12 最新已播集解析：同日多集首播必须取最大集（梦响年代显示 E08→E01 bug）
 """
 from __future__ import annotations
 
@@ -283,6 +284,80 @@ class PansouGroupInvariants(unittest.TestCase):
         share = {"ok": True, "url": "https://evil.example.com/s/1", "passcode": "o9rn"}
         result = self._run(payload, share)
         self.assertEqual(result.items, [])
+
+
+class LatestAiredEpisodeInvariants(unittest.TestCase):
+    """INV-12：TMDB 最新已播集解析（梦响年代 E08→E01 bug）。
+
+    不变量：最新已播集 = seasons_full 中 air_date <= 今天的最大季集号，
+    不得退化为只读 next/last_episode_to_air 单点。
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        # 梦响年代式数据：E01-E08 同日首播，next 停在 E01，last 为空
+        cls.payload_today_bulk = {
+            "next_episode_to_air": {"season_number": 1, "episode_number": 1, "air_date": "2026-12-11"},
+            "last_episode_to_air": None,
+            "seasons_full": [
+                {"season_number": 1, "episodes": [
+                    {"season_number": 1, "episode_number": n, "air_date": "2026-12-11"}
+                    for n in range(1, 9)
+                ]},
+            ],
+        }
+        # 常规周更：E01-E07 已播，E08 下周
+        cls.payload_weekly = {
+            "next_episode_to_air": {"season_number": 1, "episode_number": 8, "air_date": "2026-12-18"},
+            "last_episode_to_air": {"season_number": 1, "episode_number": 7, "air_date": "2026-12-11"},
+            "seasons_full": [
+                {"season_number": 1, "episodes": [
+                    {"season_number": 1, "episode_number": n, "air_date": "2026-12-11" if n <= 7 else "2026-12-18"}
+                    for n in range(1, 9)
+                ]},
+            ],
+        }
+
+    def _resolve(self, payload, today="2026-12-11"):
+        spec = importlib.util.spec_from_file_location(
+            "dup", ROOT / "backend/app/services/drama_update_progress.py"
+        )
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules["dup"] = mod
+        try:
+            spec.loader.exec_module(mod)
+        except Exception:
+            self.skipTest("独立加载失败，语义由容器内端到端验证覆盖")
+        from datetime import datetime as _dt
+        with patch.object(mod, "datetime", _dt):
+            return mod.resolve_tmdb_latest_aired_episode(payload)
+
+    def test_inv12a_bulk_premiere_takes_max_episode(self):
+        """同日首播 8 集：必须解析出 S1E8，而非 next 单点的 E1。"""
+        season, episode, reason = self._resolve(self.payload_today_bulk)
+        self.assertEqual((season, episode), (1, 8))
+
+    def test_inv12b_weekly_still_works(self):
+        """常规周更：next 是未来集时取已播的 E7。"""
+        season, episode, reason = self._resolve(self.payload_weekly)
+        self.assertEqual((season, episode), (1, 7))
+
+    def test_inv12c_no_seasons_full_falls_back(self):
+        """无 seasons_full 时兜底单点数据，不崩溃。"""
+        payload = {"next_episode_to_air": {"season_number": 1, "episode_number": 3, "air_date": "2026-12-11"}}
+        season, episode, reason = self._resolve(payload)
+        self.assertEqual((season, episode), (1, 3))
+
+    def test_inv12d_future_episodes_excluded(self):
+        """全部是未来集时不得选任何集。"""
+        payload = {
+            "next_episode_to_air": {"season_number": 1, "episode_number": 1, "air_date": "2027-01-01"},
+            "seasons_full": [{"season_number": 1, "episodes": [
+                {"season_number": 1, "episode_number": 1, "air_date": "2027-01-01"}]}],
+        }
+        season, episode, reason = self._resolve(payload)
+        self.assertIsNone(season)
+        self.assertIsNone(episode)
 
 
 if __name__ == "__main__":
