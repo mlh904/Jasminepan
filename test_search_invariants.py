@@ -9,6 +9,8 @@
   INV-6 容错：分组缺失/结果非列表/条目非字典等脏结构不崩溃
   INV-7 今日集安全检查：剧名开头的目标名（云初令.S01E06.iso）必须能解析出季集号
   INV-8 默认转存范围：新建追剧任务默认 transfer_scope=all（today 依赖 TMDB 当天集，易漏）
+  INV-9/10 失效黑名单 24h TTL（INME 换链导致疾风劲草搜不到 bug）
+  INV-11 盘搜分组：package_id 取回链接且访问码拼进 URL；生成中跳过不崩溃（梦响年代搜不到 bug）
 """
 from __future__ import annotations
 
@@ -228,6 +230,59 @@ class InvalidLinkTtlInvariants(unittest.TestCase):
             ])
             self.assertNotIn("https://yun.139.com/shareweb/#/w/i/old", out, "30h 前的失效记录必须过期放行")
             self.assertIn("https://yun.139.com/shareweb/#/w/i/new", out, "1h 前的失效记录仍应拦截")
+
+
+class PansouGroupInvariants(unittest.TestCase):
+    """INV-11：盘搜分组集成（梦响年代搜不到 bug）。"""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.mod = _load_providers_module()
+
+    def _run(self, payload, share=None):
+        with patch.object(self.mod, "_juhe_pansou_share", return_value=share):
+            return _search_with_payload(self.mod, payload, "梦响年代")
+
+    def test_inv11a_share_with_passcode_embedded(self):
+        """取回的链接必须把访问码拼成 pwd= 形式（转存链路靠 extract_url 解析）。"""
+        payload = {"pansou": _group([{
+            "title": "梦响年代 (2026)", "url": "http://pansou/search?q=x",
+            "package_id": 193351, "type": "1080p", "times": "2026",
+        }])}
+        share = {"ok": True,
+                 "url": "https://yun.139.com/sharewap/#/m/i?2zwSh8cf9847x",
+                 "passcode": "o9rn"}
+        result = self._run(payload, share)
+        urls = [x["shareurl"] for x in result.items]
+        self.assertEqual(len(urls), 1)
+        self.assertIn("pwd=o9rn", urls[0], "访问码必须拼进 URL")
+        self.assertTrue(urls[0].startswith("https://yun.139.com/"))
+
+    def test_inv11b_existing_pwd_not_duplicated(self):
+        """链接已带 pwd= 时不得重复拼接。"""
+        payload = {"pansou": _group([{"title": "t", "package_id": 1}])}
+        share = {"ok": True,
+                 "url": "https://yun.139.com/shareweb/#/w/i/abc?pwd=ab12",
+                 "passcode": "ab12"}
+        result = self._run(payload, share)
+        self.assertEqual(result.items[0]["shareurl"].count("pwd="), 1)
+
+    def test_inv11c_generating_or_failed_skips_item(self):
+        """生成中/失败（share=None）必须跳过该条且不崩溃、不影响其它分组。"""
+        payload = {
+            "pansou": _group([{"title": "生成中", "package_id": 2}]),
+            "yisou": _group([{"title": "易搜", "url": "https://yun.139.com/shareweb/#/w/i/yyy"}]),
+        }
+        result = self._run(payload, None)
+        urls = [x["shareurl"] for x in result.items]
+        self.assertEqual(urls, ["https://yun.139.com/shareweb/#/w/i/yyy"])
+
+    def test_inv11d_share_url_still_whitelisted(self):
+        """盘搜返回的链接同样必须过白名单。"""
+        payload = {"pansou": _group([{"title": "evil", "package_id": 3}])}
+        share = {"ok": True, "url": "https://evil.example.com/s/1", "passcode": "o9rn"}
+        result = self._run(payload, share)
+        self.assertEqual(result.items, [])
 
 
 if __name__ == "__main__":

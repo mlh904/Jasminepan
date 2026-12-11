@@ -530,6 +530,28 @@ JUHE_ALLOWED_HOSTS = frozenset({"yun.139.com", "pan.quark.cn"})
 JUHE_TIMEOUT_SECONDS = 25
 
 
+def _juhe_pansou_share(server: str, package_id: Any) -> dict[str, Any] | None:
+    """取盘搜 package 的移动云盘分享（url + passcode）。
+
+    返回 None 表示尚未就绪（盘搜后台打包约 1~2 分钟）或接口异常；
+    调用方应跳过该条，而不是让整个搜索失败。
+    """
+    try:
+        response = requests.get(
+            f"{server.rstrip('/')}/api/pansou/share",
+            params={"package_id": package_id},
+            timeout=JUHE_TIMEOUT_SECONDS,
+        )
+        response.raise_for_status()
+        data = response.json()
+    except Exception as exc:
+        logger.warning("[juhe] 盘搜分享请求失败 package_id=%s: %s", package_id, exc)
+        return None
+    if isinstance(data, dict) and data.get("ok") and data.get("url"):
+        return data
+    return None
+
+
 def _juhe_host(url: str) -> str:
     """从分享链接中取出裸域名（去掉 scheme / 路径 / 查询串 / 认证段 / 端口）。"""
     host = str(url or "").strip().split("://", 1)[-1]
@@ -623,6 +645,32 @@ class JuheProvider(SearchProvider):
                 for link in links:
                     if isinstance(link, dict):
                         _emit(str(link.get("url") or ""), result)
+
+        # 盘搜分组：url 是站内搜索页，真实分享链接按 package_id 再调一次
+        # /api/pansou/share 取（聚合站侧有缓存与并发合并；首次打包约 1~2 分钟，
+        # 期间跳过该条不阻塞其它结果，下次搜索即可命中缓存）。
+        pansou_group = data.get("pansou")
+        if isinstance(pansou_group, dict) and isinstance(pansou_group.get("results"), list):
+            pending = 0
+            for result in pansou_group["results"]:
+                if not isinstance(result, dict):
+                    continue
+                package_id = result.get("package_id")
+                if not package_id:
+                    continue
+                share = _juhe_pansou_share(server, package_id)
+                if not share:
+                    pending += 1
+                    continue
+                url = str(share.get("url") or "").strip()
+                passcode = str(share.get("passcode") or "").strip()
+                # 访问码拼进 URL（pwd= 形式），适配器 extract_url 会解析出
+                # passcode 传给 get_stoken，转存/预览全程自动带码。
+                if url and passcode and "pwd=" not in url:
+                    url += ("&" if "?" in url else "?") + "pwd=" + passcode
+                _emit(url, result)
+            if pending:
+                logger.info("[juhe] 盘搜 %s 条链接仍在生成中，已跳过（下次搜索命中缓存）", pending)
         if dropped:
             logger.debug("[juhe] 已过滤 %s 条不在白名单域名的结果", dropped)
         return ProviderResult(items=items)
