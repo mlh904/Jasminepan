@@ -103,7 +103,23 @@ def update_source(db: Session, key: str, payload: dict[str, Any]) -> ResourceSea
 
     for f in provider.config_fields:
         if f in payload and payload[f] is not None:
-            cfg[f] = str(payload[f] or "").strip()
+            value = str(payload[f] or "").strip()
+            # 空值不覆盖已有配置：前端保存其它字段时常把未填的输入框
+            # 作为空串一起提交，直接写入会把已配好的地址抹掉
+            #（曾导致聚合搜索地址被清空、搜索静默返回 0 条）。
+            if not value and str(cfg.get(f) or "").strip():
+                continue
+            cfg[f] = value
+
+    # 启用状态下的必需配置校验：聚合搜索没有服务器地址时
+    # 所有搜索都会静默返回空，必须在保存时就拒绝并给出明确原因。
+    if getattr(row, "enabled", False):
+        for f in provider.config_fields:
+            if f in getattr(provider, "required_fields", ()) and not str(cfg.get(f) or "").strip():
+                raise bad_request(
+                    "RESOURCE_SEARCH_SOURCE_CONFIG_INVALID",
+                    f"「{provider.display_name}」缺少必填配置 {f}（如聚合站地址 http://IP:8899/），保存后将搜不到任何资源",
+                )
 
     for f in provider.secret_fields:
         if f in payload and payload[f] is not None:

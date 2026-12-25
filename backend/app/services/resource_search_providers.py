@@ -407,6 +407,8 @@ class SearchProvider(abc.ABC):
     secret_fields: tuple[str, ...] = ()
     # list_sources 对外回显的配置字段
     public_fields: tuple[str, ...] = ()
+    # 启用状态下必须非空的配置字段（保存时强校验，避免静默失效）
+    required_fields: tuple[str, ...] = ()
 
     @abc.abstractmethod
     def search(
@@ -565,6 +567,7 @@ class JuheProvider(SearchProvider):
     display_name = "聚合搜索"
     default_enabled = False
     config_fields = ("server",)
+    required_fields = ("server",)
     public_fields = ("server",)
 
     def search(
@@ -579,6 +582,8 @@ class JuheProvider(SearchProvider):
         cfg = config or {}
         server = str(cfg.get("server") or "").strip()
         if not server:
+            # 静默返回空会让用户以为"搜不到资源"，必须留痕。
+            logger.warning("[juhe] 聚合搜索源未配置服务器地址，跳过搜索（请到 设置→资源搜索 填写聚合站地址）")
             return ProviderResult()
         try:
             response = requests.get(

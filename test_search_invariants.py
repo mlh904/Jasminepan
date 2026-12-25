@@ -12,6 +12,7 @@
   INV-9/10 失效黑名单 24h TTL（INME 换链导致疾风劲草搜不到 bug）
   INV-11 盘搜分组：package_id 取回链接且访问码拼进 URL；生成中跳过不崩溃（梦响年代搜不到 bug）
   INV-12 最新已播集解析：同日多集首播必须取最大集（梦响年代显示 E08→E01 bug）
+  INV-13 搜索源配置：空值不得覆盖已有地址；启用且必填项为空必须拒绝保存（新服务器搜索 0 条 bug）
 """
 from __future__ import annotations
 
@@ -358,6 +359,43 @@ class LatestAiredEpisodeInvariants(unittest.TestCase):
         season, episode, reason = self._resolve(payload)
         self.assertIsNone(season)
         self.assertIsNone(episode)
+
+
+class SourceConfigInvariants(unittest.TestCase):
+    """INV-13：搜索源配置守卫（新服务器聚合站地址被清空导致搜索 0 条）。
+
+    语义要求：
+      a) 提交空字符串不得覆盖已配置的地址（前端未填输入框常传空串）
+      b) 启用状态 + 必填项为空 → 保存必须被拒绝并说明原因
+      c) Provider 声明了 required_fields，且 juhe 的 server 在其中
+    """
+
+    def test_inv13a_empty_value_does_not_clobber(self):
+        src = (ROOT / "backend/app/services/resource_search.py").read_text(encoding="utf-8")
+        anchor = 'if not value and str(cfg.get(f) or "").strip():'
+        self.assertIn(anchor, src, "空值必须保留原配置，不得覆盖")
+
+    def test_inv13b_enabled_requires_required_fields(self):
+        src = (ROOT / "backend/app/services/resource_search.py").read_text(encoding="utf-8")
+        self.assertIn("RESOURCE_SEARCH_SOURCE_CONFIG_INVALID", src,
+                      "启用且必填项为空必须返回明确错误码")
+        self.assertIn("required_fields", src, "必须校验 required_fields")
+
+    def test_inv13c_juhe_declares_server_required(self):
+        mod = _load_providers_module()
+        p = mod.JuheProvider
+        self.assertIn("server", getattr(p, "required_fields", ()),
+                      "聚合搜索必须声明 server 为必填")
+        self.assertIn("required_fields", [(a) for a in dir(mod.SearchProvider)] or [],
+                      "基类必须有 required_fields 声明")
+
+    def test_inv13d_empty_server_warns_not_silent(self):
+        """空地址时必须留告警日志，而不是静默返回空结果。"""
+        mod = _load_providers_module()
+        with patch.object(mod.logger, "warning") as w:
+            result = mod.JuheProvider().search("测试", 1, config={"server": ""})
+        self.assertEqual(result.items, [])
+        self.assertTrue(w.called, "空地址必须记录告警")
 
 
 if __name__ == "__main__":
