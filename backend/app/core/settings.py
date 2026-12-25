@@ -68,6 +68,9 @@ class Settings(BaseSettings):
     # 默认关闭：自动搜索会被第三方站视为爬虫，可能招致封禁/举报；
     # 需要时在界面手动点「运行一次」即可触发（带修复），或设 DRAMA_AUTO_REPAIR=true 打开。
     drama_auto_repair: bool = False
+    # 换链搜索总开关：关闭后连手动「运行一次」「修复失效」也不去外部搜索站，
+    # 失效链接只报错，由用户自己去聚合站搜好再手动填入。
+    drama_repair_enabled: bool = True
 
     api_prefix: str = "/api"
 

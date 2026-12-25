@@ -14,6 +14,7 @@
   INV-12 最新已播集解析：同日多集首播必须取最大集（梦响年代显示 E08→E01 bug）
   INV-13 搜索源配置：空值不得覆盖已有地址；启用且必填项为空必须拒绝保存（新服务器搜索 0 条 bug）
   INV-14 不主动爬取：定时调度默认不得自动去外部搜索站换链（反爬虫要求）
+  INV-15 换链总开关：DRAMA_REPAIR_ENABLED 关闭时，任何入口都不得搜索外部站
 """
 from __future__ import annotations
 
@@ -421,6 +422,29 @@ class NoAutoCrawlInvariants(unittest.TestCase):
         """手动「运行一次」仍带修复（用户显式动作不受开关限制）。"""
         src = (ROOT / "backend/app/api/routes/tasks.py").read_text(encoding="utf-8")
         self.assertIn("repair_banned_after=True", src)
+
+
+class RepairMasterSwitchInvariants(unittest.TestCase):
+    """INV-15：换链搜索总开关（关闭后连手动修复也不搜外部站）。"""
+
+    def _repair_src(self):
+        return (ROOT / "backend/app/services/drama_share_repair.py").read_text(encoding="utf-8")
+
+    def test_inv15a_master_switch_checked_first(self):
+        src = self._repair_src()
+        idx_flag = src.find('getattr(_settings, "drama_repair_enabled"')
+        idx_search = src.find("fetch_task_suggestions(")
+        self.assertGreater(idx_flag, 0, "必须在修复函数入口检查总开关")
+        self.assertGreater(idx_search, idx_flag, "开关检查必须在搜索调用之前")
+
+    def test_inv15b_disabled_returns_without_search(self):
+        src = self._repair_src()
+        self.assertIn('"disabled": True', src, "关闭时必须返回 disabled 标记")
+
+    def test_inv15c_default_allows_manual_repair(self):
+        src = (ROOT / "backend/app/core/settings.py").read_text(encoding="utf-8")
+        self.assertIn("drama_repair_enabled: bool = True", src,
+                      "默认允许手动修复（关闭需显式设置 DRAMA_REPAIR_ENABLED=false）")
 
 
 if __name__ == "__main__":

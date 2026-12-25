@@ -229,6 +229,16 @@ def repair_banned_drama_tasks(
     audit_source: str = audit.SOURCE_AUTO,
 ) -> dict:
     """修复封禁/失效的追剧任务分享链接。task_ids 非空时仅处理指定任务（单任务手动运行后触发）。"""
+    # 总开关：关闭后任何入口（手动运行/一键修复/Telegram）都不去外部搜索站找链接，
+    # 失效链接只报错，由用户自行到聚合站搜索后手动填入。
+    try:
+        from app.core.settings import settings as _settings
+
+        if not getattr(_settings, "drama_repair_enabled", True):
+            logger.info("换链修复已被 DRAMA_REPAIR_ENABLED 关闭，跳过外部搜索")
+            return {"checked": 0, "repaired": 0, "disabled": True}
+    except Exception:
+        pass
     debug = _debug_enabled()
     stmt = select(Task).where(Task.enabled.is_(True), Task.task_type == "drama")
     if task_ids:
