@@ -64,6 +64,10 @@ class Settings(BaseSettings):
     environment: str = "dev"
 
     scheduler_enabled: bool = True
+    # 定时调度跑完追剧任务后，是否自动去外部搜索站找替代分享链接（封禁换链修复）。
+    # 默认关闭：自动搜索会被第三方站视为爬虫，可能招致封禁/举报；
+    # 需要时在界面手动点「运行一次」即可触发（带修复），或设 DRAMA_AUTO_REPAIR=true 打开。
+    drama_auto_repair: bool = False
 
     api_prefix: str = "/api"
 

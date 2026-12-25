@@ -368,17 +368,22 @@ def run_drama_tasks() -> None:
                 db.commit()
             except Exception:
                 db.rollback()
-        try:
-            logger.info("追剧任务调度阶段: 封禁修复")
-            repair_result = repair_banned_drama_tasks(db)
-            db.commit()
-            logger.info(
-                "追剧封禁修复: checked=%s repaired=%s",
-                int((repair_result or {}).get("checked") or 0),
-                int((repair_result or {}).get("repaired") or 0),
-            )
-        except Exception:
-            db.rollback()
+        if not getattr(settings, "drama_auto_repair", False):
+            # 默认不自动换链：自动去搜索站找资源会被站方视为爬虫。
+            # 需要替换失效链接时，在任务页手动「运行一次」即可触发带修复的执行。
+            logger.info("追剧任务调度: 已跳过自动换链搜索（DRAMA_AUTO_REPAIR 未开启）")
+        else:
+            try:
+                logger.info("追剧任务调度阶段: 封禁修复")
+                repair_result = repair_banned_drama_tasks(db)
+                db.commit()
+                logger.info(
+                    "追剧封禁修复: checked=%s repaired=%s",
+                    int((repair_result or {}).get("checked") or 0),
+                    int((repair_result or {}).get("repaired") or 0),
+                )
+            except Exception:
+                db.rollback()
     if linked_candidates:
         logger.info("追剧任务调度联动后置阶段: 候选任务数=%d", len(linked_candidates))
         elog = ExecutionLog(emit_line=lambda s: logger.info("追剧联动后置: %s", s))

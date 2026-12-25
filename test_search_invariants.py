@@ -13,6 +13,7 @@
   INV-11 盘搜分组：package_id 取回链接且访问码拼进 URL；生成中跳过不崩溃（梦响年代搜不到 bug）
   INV-12 最新已播集解析：同日多集首播必须取最大集（梦响年代显示 E08→E01 bug）
   INV-13 搜索源配置：空值不得覆盖已有地址；启用且必填项为空必须拒绝保存（新服务器搜索 0 条 bug）
+  INV-14 不主动爬取：定时调度默认不得自动去外部搜索站换链（反爬虫要求）
 """
 from __future__ import annotations
 
@@ -396,6 +397,30 @@ class SourceConfigInvariants(unittest.TestCase):
             result = mod.JuheProvider().search("测试", 1, config={"server": ""})
         self.assertEqual(result.items, [])
         self.assertTrue(w.called, "空地址必须记录告警")
+
+
+class NoAutoCrawlInvariants(unittest.TestCase):
+    """INV-14：定时调度不得自动搜索外部资源站（会被站方视为爬虫）。"""
+
+    def test_inv14a_scheduler_gated_by_flag(self):
+        src = (ROOT / "backend/app/extensions/runtime/task_scheduler.py").read_text(encoding="utf-8")
+        self.assertIn("drama_auto_repair", src,
+                      "调度器的封禁换链修复必须受 drama_auto_repair 开关控制")
+        # 开关判断必须在调用之前，且默认关闭
+        idx_flag = src.find('getattr(settings, "drama_auto_repair"')
+        idx_call = src.find("repair_banned_drama_tasks(db)")
+        self.assertGreater(idx_flag, 0)
+        self.assertGreater(idx_call, idx_flag, "修复调用必须位于开关判断之后")
+
+    def test_inv14b_default_is_off(self):
+        src = (ROOT / "backend/app/core/settings.py").read_text(encoding="utf-8")
+        self.assertIn("drama_auto_repair: bool = False", src,
+                      "默认必须关闭自动换链搜索")
+
+    def test_inv14c_manual_run_still_repairs(self):
+        """手动「运行一次」仍带修复（用户显式动作不受开关限制）。"""
+        src = (ROOT / "backend/app/api/routes/tasks.py").read_text(encoding="utf-8")
+        self.assertIn("repair_banned_after=True", src)
 
 
 if __name__ == "__main__":
