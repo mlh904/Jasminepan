@@ -441,10 +441,11 @@ class RepairMasterSwitchInvariants(unittest.TestCase):
         src = self._repair_src()
         self.assertIn('"disabled": True', src, "关闭时必须返回 disabled 标记")
 
-    def test_inv15c_default_allows_manual_repair(self):
+    def test_inv15c_default_is_fully_off(self):
+        """GitHub 源码默认必须两个开关都关闭（自动与手动都不搜外部站）。"""
         src = (ROOT / "backend/app/core/settings.py").read_text(encoding="utf-8")
-        self.assertIn("drama_repair_enabled: bool = True", src,
-                      "默认允许手动修复（关闭需显式设置 DRAMA_REPAIR_ENABLED=false）")
+        self.assertIn("drama_auto_repair: bool = False", src, "自动换链默认关闭")
+        self.assertIn("drama_repair_enabled: bool = False", src, "换链总开关默认关闭")
 
 
 if __name__ == "__main__":
