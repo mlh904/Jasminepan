@@ -31,3 +31,5 @@ test_match_flow.*
 vector_search.py
 lcss
 debug.txt
+# 本机部署覆盖（含本机 IP，不入库）
+docker-compose.override.yml
