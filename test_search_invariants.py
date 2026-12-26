@@ -448,5 +448,57 @@ class RepairMasterSwitchInvariants(unittest.TestCase):
         self.assertIn("drama_repair_enabled: bool = False", src, "换链总开关默认关闭")
 
 
+class ShareLinkGuardTest(unittest.TestCase):
+    """INV-16：建任务前校验分享链接，只拦确认失效的，绝不拦截网络抖动。"""
+
+    @classmethod
+    def setUpClass(cls):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "share_link_guard_under_test", ROOT / "backend/app/services/share_link_guard.py"
+        )
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        cls.classify = staticmethod(mod.classify_share_probe_error)
+
+    def test_inv16a_dead_messages_block(self):
+        for msg in (
+            "外链不存在/外链被分享者取消",
+            "分享已被取消",
+            "链接已失效",
+            "share has been cancelled",
+            "分享不存在",
+        ):
+            self.assertEqual(self.classify(msg), "dead", f"应判定 dead: {msg}")
+
+    def test_inv16b_transient_never_blocks(self):
+        for msg in (
+            "HTTPSConnectionPool: Read timed out.",
+            "Connection reset by peer",
+            "502 Bad Gateway",
+            "网络连接失败",
+            "请求超时",
+        ):
+            self.assertEqual(self.classify(msg), "transient", f"应判定 transient（放行）: {msg}")
+
+    def test_inv16c_unknown_allows(self):
+        for msg in ("", None, "用户手机号格式错误！", "some new error"):
+            self.assertEqual(self.classify(msg), "unknown", f"未知错误必须放行: {msg!r}")
+
+    def test_inv16d_create_task_wired_to_guard(self):
+        """建任务必须经过 _filter_dead_shareurls，否则失效链接会静默入库。"""
+        src = (ROOT / "backend/app/services/tasks.py").read_text(encoding="utf-8")
+        self.assertIn("_filter_dead_shareurls(", src, "create_task 必须调用校验")
+        body = src.split("def create_task(", 1)[1].split("\ndef ", 1)[0]
+        self.assertIn("_filter_dead_shareurls(", body, "校验必须在 create_task 内部执行")
+        self.assertIn("TASK_SHAREURL_DEAD", src, "全部失效时必须明确报错")
+
+    def test_inv16e_guard_does_not_crawl(self):
+        """校验只访问网盘自身接口，不得引入任何搜索源。"""
+        src = (ROOT / "backend/app/services/share_link_guard.py").read_text(encoding="utf-8")
+        for banned in ("resource_search", "aggregator", "juhe", "pansou", "requests.get"):
+            self.assertNotIn(banned, src, f"校验模块不得依赖 {banned}")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

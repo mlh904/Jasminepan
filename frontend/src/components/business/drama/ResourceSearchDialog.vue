@@ -345,6 +345,10 @@ function markLargestAndSort(items: TaskSuggestionItem[]) {
 
 // ===== Interaction =====
 function selectItem(item: TaskSuggestionItem) {
+  if (item.verify === false) {
+    search.message = '该链接已失效（分享者已取消），请换一个资源'
+    return
+  }
   if (props.multiSelect) {
     toggleSelect(item)
     return

@@ -73,6 +73,10 @@ class Settings(BaseSettings):
     # 需要手动换链能力时显式设 DRAMA_REPAIR_ENABLED=true。
     drama_repair_enabled: bool = False
 
+    # 建任务时校验分享链接是否仍然可用：明确失效（发布者取消）直接拒绝创建，
+    # 网络抖动等无法判定的情况一律放行，避免误伤。
+    verify_shareurl_on_create: bool = True
+
     api_prefix: str = "/api"
 
     cors_origins: list[AnyUrl] = []

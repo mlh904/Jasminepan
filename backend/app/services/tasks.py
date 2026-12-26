@@ -14,6 +14,7 @@ from app.models.sync_task import SyncTask
 from app.models.sync_task_drama_link import SyncTaskDramaLink
 from app.models.task import Task
 from app.models.task_execution import TaskExecution
+from app.services.share_link_guard import probe_share_link
 from app.services.task_share_links import load_share_links, set_share_links_from_urls
 
 logger = logging.getLogger(__name__)
@@ -22,6 +23,45 @@ logger = logging.getLogger(__name__)
 def _normalize_shareurls(value: list[str] | None) -> list[str]:
     urls = [str(x or "").strip() for x in (value or [])]
     return list(dict.fromkeys(x for x in urls if x))
+
+
+def _filter_dead_shareurls(
+    db: Session,
+    *,
+    urls: list[str],
+    account_name: str | None,
+) -> tuple[list[str], str]:
+    """建任务前剔除确认失效的分享链接（INV-16）。
+
+    - 明确失效（dead）的链接被剔除并记 warning；
+    - 网络抖动/无法判定（transient/unknown）一律保留，绝不因瞬时异常阻断创建；
+    - 全部失效时抛出可读错误，让用户直接换资源。
+    返回 (保留的链接列表, 主链接)。
+    """
+    from app.core.settings import settings
+
+    cleaned = _normalize_shareurls(urls)
+    primary = cleaned[0] if cleaned else str(urls[0] if urls else "").strip()
+    if not cleaned or not getattr(settings, "verify_shareurl_on_create", True):
+        return (cleaned, primary)
+
+    kept: list[str] = []
+    dropped: list[tuple[str, str]] = []
+    for url in cleaned[:8]:
+        status, message = probe_share_link(db, url, account_name)
+        if status == "dead":
+            dropped.append((url, message or "链接已失效"))
+            logger.warning("建任务校验: 剔除失效链接 url=%s message=%s", url, message)
+            continue
+        kept.append(url)
+
+    if not kept:
+        detail = dropped[0][1] if dropped else "链接不可用"
+        raise bad_request(
+            "TASK_SHAREURL_DEAD",
+            f"该分享链接已失效（{detail}），请换一个可用资源后再导入",
+        )
+    return (kept, kept[0])
 
 
 def _normalize_uids(value: list[str] | None) -> list[str]:
@@ -130,6 +170,12 @@ def create_task(db: Session, **payload) -> Task:
     drive_type = AdapterRegistry.detect_drive_type(payload['shareurl'])
     if drive_type is None:
         raise bad_request('TASK_SHAREURL_INVALID', '无法识别的网盘分享链接')
+    # 导入即校验（INV-16）：失效链接不允许进库，避免「建完才发现跑不了」
+    shareurls, payload["shareurl"] = _filter_dead_shareurls(
+        db,
+        urls=shareurls or [str(payload.get("shareurl") or "").strip()],
+        account_name=payload.get("account_name"),
+    )
     tmdb_media_type = payload.get("tmdb_media_type")
     if tmdb_media_type is not None:
         tmdb_media_type = str(tmdb_media_type).strip().lower() or None
